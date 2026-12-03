@@ -19,6 +19,19 @@ import time
 import config
 
 
+# O modelo pequeno do Vosk nao conhece a palavra "Mike" e escreve "que" ou "mas que" no lugar.
+COMO_O_VOSK_ESCREVE_MIKE = ("mas que", "mais que", "ai que", "a que", "mai que", "maique", "maike", "que")
+
+
+def consertar_mike_vosk(texto):
+    """'mas que conta uma piada' -> 'mike conta uma piada' (so no comeco da frase)."""
+    t = (texto or "").strip()
+    for jeito in COMO_O_VOSK_ESCREVE_MIKE:
+        if t == jeito or t.startswith(jeito + " "):
+            return "mike" + t[len(jeito):]
+    return t
+
+
 class Voz:
     def __init__(self, pico, teclado=False, ao_mudar_legenda=None):
         self.pico = pico
@@ -84,7 +97,7 @@ class Voz:
         from vosk import KaldiRecognizer
         rec = KaldiRecognizer(self._vosk, 16000)
         rec.AcceptWaveform(audio.get_raw_data(convert_rate=16000, convert_width=2))
-        return json.loads(rec.FinalResult()).get("text", "")
+        return consertar_mike_vosk(json.loads(rec.FinalResult()).get("text", ""))
 
     # ---------------------------------------------------------------- falar
     def falar(self, texto, levantar_mic=True):

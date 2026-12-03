@@ -46,6 +46,7 @@ class Mike:
         from voz import Voz
         self.voz = Voz(self.pico, teclado=args.teclado, ao_mudar_legenda=self._legenda)
         self.ia = IA()
+        self.ia.aquecer()
         self.teclado = args.teclado
         self.acao = threading.Lock()          # so uma acao por vez (comando ou reacao sozinha)
         self.comportamento = None

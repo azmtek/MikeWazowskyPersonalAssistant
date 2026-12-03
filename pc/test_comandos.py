@@ -80,3 +80,12 @@ def test_comandos_novos():
     }
     for frase, nome in casos.items():
         assert escolher(frase, COMANDOS).nome == nome, frase
+
+
+def test_vosk_mike():
+    from voz import consertar_mike_vosk
+    assert consertar_mike_vosk("mas que conta uma piada") == "mike conta uma piada"
+    assert consertar_mike_vosk("que que horas sao") == "mike que horas sao"
+    assert consertar_mike_vosk("que se apresenta") == "mike se apresenta"
+    assert consertar_mike_vosk("ola pessoal") == "ola pessoal"
+    assert tirar_ativacao(consertar_mike_vosk("que para"), config.PALAVRAS_DE_ATIVACAO) == (True, "para")

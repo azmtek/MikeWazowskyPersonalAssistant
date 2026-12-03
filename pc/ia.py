@@ -6,6 +6,7 @@ Instalar uma vez:
 O Ollama fica rodando sozinho no Windows depois de instalado.
 """
 import re
+import threading
 
 import requests
 
@@ -21,13 +22,23 @@ class IA:
         self.modelo, self.url, self.memoria = modelo, url, memoria
         self.historico = []
 
+    def aquecer(self):
+        """Carrega o modelo na memoria em segundo plano, para a primeira resposta nao demorar."""
+        def carregar():
+            try:
+                requests.post(self.url.replace("/api/chat", "/api/generate"),
+                              json={"model": self.modelo, "keep_alive": config.OLLAMA_MANTER}, timeout=120)
+            except Exception:
+                pass
+        threading.Thread(target=carregar, daemon=True).start()
+
     def perguntar(self, texto):
         msgs = [{"role": "system", "content": config.PERSONALIDADE}]
         msgs += self.historico[-self.memoria:]
         msgs.append({"role": "user", "content": texto})
         try:
             r = requests.post(self.url, json={
-                "model": self.modelo, "messages": msgs, "stream": False,
+                "model": self.modelo, "messages": msgs, "stream": False, "keep_alive": config.OLLAMA_MANTER,
                 "options": {"num_predict": 150, "temperature": 0.8},
             }, timeout=90)
         except requests.exceptions.ConnectionError:

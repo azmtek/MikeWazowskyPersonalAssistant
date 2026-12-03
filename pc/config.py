@@ -27,6 +27,7 @@ SEGUNDOS_ESPERANDO_FALA = 6
 
 # ---------------------------------------------------------------- IA local (Ollama)
 OLLAMA_URL = "http://localhost:11434/api/chat"
+OLLAMA_MANTER = "2h"          # deixa a IA carregada (senao, depois de 5 min parado, a 1a resposta demora)
 OLLAMA_MODELO = "llama3.2:3b"   # leve e roda sem internet. Troque por "llama3" se o PC aguentar
 PERSONALIDADE = (
     "Voce e o Mike, um monstrinho verde de um olho so, baixinho, engracado, um pouco convencido "
