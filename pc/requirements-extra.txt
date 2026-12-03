@@ -1,0 +1,3 @@
+# Opcionais (grandes). Instale so se for usar:
+easyocr      # "Mike, le esse texto" (baixa ~1 GB com o PyTorch)
+vosk         # reconhecimento de voz offline (precisa do modelo, veja o README)

@@ -1,0 +1,11 @@
+.env
+__pycache__/
+pc/dados/
+pc/modelos/
+pc/calibracao.json
+*.mp3
+.venv/
+__pycache__/
+pc/modelos/
+pc/dados/
+pc/calibracao.json

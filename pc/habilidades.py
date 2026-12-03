@@ -1,0 +1,620 @@
+"""Tudo o que o Mike sabe fazer. Cada habilidade e uma funcao (m, texto).
+
+    m      -> o Mike (m.voz, m.pico, m.camera, m.olho, m.ia ...), veja mike.py
+    texto  -> a frase depois de "Mike", ja normalizada (sem acento, minuscula)
+
+Para criar uma habilidade nova: escreva a funcao e coloque uma linha na lista COMANDOS no fim.
+"""
+import os
+import random
+import time
+import urllib.parse
+import webbrowser
+from datetime import datetime
+
+import config
+from comandos import Comando, calcular, depois_de, normalizar, numero_falado
+
+DIAS = ["segunda-feira", "terca-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sabado", "domingo"]
+MESES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro",
+         "outubro", "novembro", "dezembro"]
+ARQ_AGENDA = os.path.join(config.PASTA_DADOS, "agenda.txt")
+BRACO_DESCANSO = {"S1": 90, "S2": 10, "S3": 90, "F1": 0, "F2": 0, "F3": 0, "F4": 0}
+
+
+# ====================================================================== conversa basica
+def oi(m, t):
+    acenar(m, t, falar=False)
+    m.voz.falar(random.choice([
+        "Oi! Eu sou o Mike, o assistente mais bonito desta mesa.",
+        "E ai! Mike na area. Fala comigo!",
+        "Oi oi! Tava com saudade. Mentira, eu sou um robô. Mas tava sim.",
+    ]))
+
+
+def quem_e_voce(m, t):
+    m.voz.falar("Eu sou o Mike! Um olho, dois braços, zero modestia. Fui feito por estudantes "
+                "e sei conversar, contar piada, fazer conta, cuidar da sua agenda e imitar o seu braço.")
+
+
+def ajuda(m, t):
+    m.voz.falar("Fala Mike e depois o que você quer. Por exemplo: que horas são, quanto é 7 vezes 8, "
+                "conta uma piada, minha sorte, anota na agenda, lê a agenda, como está o clima, "
+                "pesquisa alguma coisa, le esse texto, jogo da velha, pedra papel e tesoura, me imita, "
+                "copia meus dedos, mostra três dedos, quantos dedos, se apresenta, aprende meu rosto, "
+                "quem sou eu, dorme, ou qualquer pergunta que eu respondo com a minha inteligência.")
+
+
+def tchau(m, t):
+    m.voz.falar(random.choice(["Tchau! Até a próxima.", "Fui! Não esquece de mim.", "Desligando o charme. Tchau!"]))
+    m.rodando = False
+
+
+def papagaio(m, t):
+    frase = depois_de(t, ["repete", "repita", "fala", "diga", "papagaio"])
+    if not frase:
+        frase = m.voz.perguntar("Fala que eu repito.")
+    m.voz.falar(frase or "Hmm, você não falou nada.")
+
+
+# ====================================================================== hora, data, contas
+def hora(m, t):
+    a = datetime.now()
+    h = "uma hora" if a.hour in (1, 13) else f"{a.hour} horas"
+    m.voz.falar(f"Agora são {h} e {a.minute} minutos." if a.minute else f"Agora são {h} em ponto.")
+
+
+def data(m, t):
+    a = datetime.now()
+    m.voz.falar(f"Hoje é {DIAS[a.weekday()]}, {a.day} de {MESES[a.month - 1]} de {a.year}.")
+
+
+def conta(m, t):
+    r = calcular(t)
+    if r is None:
+        t = m.voz.perguntar("Qual é a conta? Fala tipo: 12 vezes 7.")
+        r = calcular(t)
+    if r is None:
+        m.voz.falar("Essa conta eu não entendi. Fala dois números e mais, menos, vezes ou dividido.")
+    else:
+        mostrar = r == int(r) and 1 <= r <= 4
+        if mostrar:
+            import gestos
+            m.pico.mover(**gestos.mao_numero(int(r)))
+        m.voz.falar(f"Dá {numero_falado(r)}. Fácil, eu sou um gênio.")
+        if mostrar:
+            time.sleep(1.0)
+            m.pico.mover(**{k: BRACO_DESCANSO[k] for k in ("F1", "F2", "F3", "F4")})
+
+
+# ====================================================================== diversao
+PIADAS = [
+    "Por que o robô foi ao médico? Porque estava com um vírus. Mas era só um bug de fim de semana.",
+    "Qual é o doce preferido do computador? Bolo de chip.",
+    "O que o zero disse para o oito? Que cinto bonito!",
+    "Por que o livro de matemática estava triste? Porque tinha muitos problemas.",
+    "Sabe por que eu só tenho um olho? Pra não ter que piscar duas vezes para os meus fãs.",
+    "Qual é o cúmulo da preguiça? Pedir para o robô piscar por você.",
+    "Por que o tomate não consegue dormir? Porque a alface fica conversando a noite toda.",
+    "O que a impressora 3D falou para a peça torta? Calma, na próxima camada melhora.",
+    "Por que o servo motor foi para a terapia? Porque vivia girando em círculos.",
+    "O que o pato disse para a pata? Vem quá.",
+    "Por que a planta não vai ao dentista? Porque já tem raiz tratada.",
+    "Qual é o animal mais antigo? A zebra, porque é em preto e branco.",
+    "O que o wifi falou para o roteador? Sem você eu fico sem sinal.",
+    "Por que o lápis foi para a escola? Para ficar mais afiado.",
+    "Sabe qual é o contrário de volátil? Vem cá sobrinho.",
+]
+SORTES = [
+    "Hoje é um ótimo dia para terminar aquele projeto que você está enrolando.",
+    "Alguem vai te fazer rir hoje. Provavelmente eu.",
+    "Uma surpresa boa está chegando. Pode ser só um lanche, mas é boa.",
+    "Seu esforço vai aparecer. Igual eu: impossível não notar.",
+    "Coragem! Até um olho só enxerga longe quando quer.",
+    "O erro de hoje é a história engraçada de amanhã.",
+    "Beba água. Os robôs não precisam, mas você precisa.",
+    "Uma ideia genial vai aparecer quando você menos esperar. Anota ela!",
+    "Quem imprime com paciência não precisa de suporte.",
+    "Sua sorte de hoje: dez de dez. Confia no Mike.",
+]
+_ja_ditas = {"piada": [], "sorte": []}
+
+
+def _sorteia(lista, chave):
+    usadas = _ja_ditas[chave]
+    if len(usadas) >= len(lista):
+        usadas.clear()
+    escolha = random.choice([x for x in lista if x not in usadas])
+    usadas.append(escolha)
+    return escolha
+
+
+def piada(m, t):
+    m.voz.falar(_sorteia(PIADAS, "piada"))
+    m.olho.piscar(time.time(), 2)
+
+
+def sorte(m, t):
+    m.pico.arcoiris()
+    m.voz.falar("Deixa eu ver o seu futuro com o meu olho mágico...")
+    m.olho.olhar(time.time(), 0.5, 0.2, 1.5)
+    time.sleep(1.2)
+    m.voz.falar(_sorteia(SORTES, "sorte"))
+
+
+def jogo_da_velha(m, t):
+    import jogo_da_velha as jv
+    m.voz.falar("Bora! Você é o X. Clica na casa ou usa o teclado numerico. Boa sorte, vai precisar.")
+    jv.jogar(m)
+
+
+# ====================================================================== agenda
+def agenda_anotar(m, t):
+    item = depois_de(t, ["anota na agenda", "adiciona na agenda", "coloca na agenda", "anota", "lembrete"])
+    if not item:
+        item = m.voz.perguntar("O que eu anoto na agenda?")
+    if not item:
+        m.voz.falar("Não ouvi nada, deixei a agenda como estava.")
+        return
+    with open(ARQ_AGENDA, "a", encoding="utf-8") as f:
+        f.write(datetime.now().strftime("%d/%m %H:%M - ") + item + "\n")
+    m.voz.falar(f"Anotado: {item}.")
+
+
+def agenda_ler(m, t):
+    itens = []
+    if os.path.exists(ARQ_AGENDA):
+        with open(ARQ_AGENDA, encoding="utf-8") as f:
+            itens = [l.strip() for l in f if l.strip()]
+    if not itens:
+        m.voz.falar("Sua agenda está vazia. Vida boa, hein?")
+        return
+    m.voz.falar(f"Você tem {len(itens)} {'item' if len(itens) == 1 else 'itens'} na agenda.")
+    for i in itens:
+        m.voz.falar(i.split(" - ", 1)[-1])
+
+
+def agenda_limpar(m, t):
+    if m.voz.sim("Tem certeza que eu apago a agenda inteira?"):
+        open(ARQ_AGENDA, "w", encoding="utf-8").close()
+        m.voz.falar("Agenda limpinha.")
+    else:
+        m.voz.falar("Ok, não apaguei nada.")
+
+
+# ====================================================================== internet
+def clima(m, t):
+    import requests
+    chave = os.environ.get("OPENWEATHER_KEY")
+    if not chave:
+        m.voz.falar("Eu preciso da chave do OpenWeather no arquivo ponto env para ver o clima.")
+        return
+    cidade = depois_de(t, ["em", "no", "na"]) or config.CIDADE_PADRAO
+    try:
+        d = requests.get("https://api.openweathermap.org/data/2.5/weather",
+                         params={"q": cidade, "appid": chave, "lang": "pt_br", "units": "metric"}, timeout=8).json()
+    except Exception:
+        m.voz.falar("Sem internet eu não consigo olhar o céu. Olha pela janela!")
+        return
+    if str(d.get("cod")) != "200":
+        m.voz.falar(f"Não achei a cidade {cidade}.")
+        return
+    temp, desc, umid = d["main"]["temp"], d["weather"][0]["description"], d["main"]["humidity"]
+    dica = " Leva guarda-chuva!" if "chuva" in desc else (" Passa protetor!" if temp > 28 else "")
+    m.voz.falar(f"Em {cidade} está fazendo {temp:.0f} graus, {desc}, umidade de {umid} por cento.{dica}")
+
+
+def pesquisar(m, t):
+    termo = depois_de(t, ["pesquisa sobre", "pesquisar sobre", "pesquisa", "pesquisar", "procura", "procurar", "google"])
+    if not termo:
+        termo = m.voz.perguntar("O que eu pesquiso?")
+    if not termo:
+        return
+    webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(termo))
+    m.voz.falar(f"Abri a pesquisa sobre {termo}.")
+
+
+def formula1(m, t):
+    webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote("formula 1 próxima corrida"))
+    m.voz.falar("Vrum vrum! Abri as notícias da Fórmula 1 no navegador.")
+
+
+def email(m, t):
+    import smtplib
+    import ssl
+    from email.message import EmailMessage
+    usuario, senha = os.environ.get("EMAIL_USUARIO"), os.environ.get("EMAIL_SENHA")
+    if not usuario or not senha:
+        m.voz.falar("Para mandar e-mail eu preciso do EMAIL_USUARIO e EMAIL_SENHA no arquivo ponto env.")
+        return
+    m.voz.falar("Digita no computador o e-mail de quem vai receber.")
+    para = input("e-mail do destinatario: ").strip()
+    if "@" not in para:
+        m.voz.falar("Esse e-mail não parece certo. Cancelei.")
+        return
+    assunto = m.voz.perguntar("Qual é o assunto?")
+    partes = []
+    while True:
+        p = m.voz.perguntar("Pode falar a mensagem." if not partes else "Mais alguma coisa? Se não, fala pronto.")
+        if not p or normalizar(p) in ("pronto", "nao", "so isso", "acabou", "sair"):
+            break
+        partes.append(p)
+    if not partes:
+        m.voz.falar("Mensagem vazia, cancelei.")
+        return
+    print(f"\nPara: {para}\nAssunto: {assunto}\n\n" + "\n".join(partes) + "\n")
+    if not m.voz.sim(f"Vou mandar para {para}. Posso enviar?"):
+        m.voz.falar("Ok, não enviei.")
+        return
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = usuario, para, assunto or "Mensagem do Mike"
+    msg.set_content("\n".join(partes) + "\n\n-- enviado pelo Mike")
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context()) as s:
+        s.login(usuario, senha)
+        s.send_message(msg)
+    m.voz.falar("E-mail enviado!")
+
+
+# ====================================================================== camera
+_ocr = None
+
+
+def ler_texto(m, t):
+    global _ocr
+    if not m.camera:
+        m.voz.falar("Estou sem câmera agora.")
+        return
+    try:
+        import easyocr
+    except ImportError:
+        m.voz.falar("Falta instalar o easyocr para eu ler. Olha o README.")
+        return
+    if _ocr is None:
+        m.voz.falar("Ligando meus óculos de leitura, só um segundo...")
+        _ocr = easyocr.Reader(["pt"], verbose=False)
+    m.voz.falar("Mostra o texto para a câmera. Três, dois, um.")
+    import cv2
+    img = m.camera.quadro()
+    m.pico.cor("branco")
+    m.olho.piscar(time.time())
+    if img is None:
+        m.voz.falar("Não consegui tirar a foto.")
+        return
+    cinza = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    texto = " ".join(_ocr.readtext(cinza, detail=0)).strip()
+    m.voz.falar(("Está escrito: " + texto) if texto else "Não achei nenhum texto. Chega mais perto.")
+
+
+def aprender_rosto(m, t):
+    import rostos
+    if not m.camera:
+        m.voz.falar("Estou sem câmera agora.")
+        return
+    nome = depois_de(t, ["meu nome e", "eu sou o", "eu sou a", "eu sou"]) or m.voz.perguntar("Qual é o seu nome?")
+    nome = (nome or "").split()[0] if nome else ""
+    if not nome:
+        return
+    m.voz.falar(f"Prazer, {nome}! Olha para mim e mexe um pouco a cabeça.")
+    n = rostos.capturar(m.camera, nome)
+    if n < 10:
+        m.voz.falar("Não consegui ver bem o seu rosto. Vamos tentar de novo com mais luz?")
+        return
+    m.voz.falar("Pronto, deixa eu estudar...")
+    rostos.treinar()
+    m.voz.falar(f"Agora eu nunca mais esqueço você, {nome}.")
+
+
+def quem_sou_eu(m, t):
+    import rostos
+    if not m.camera:
+        m.voz.falar("Estou sem câmera agora.")
+        return
+    nome = rostos.reconhecer(m.camera)
+    if nome:
+        m.voz.falar(f"Você é {nome.capitalize()}! Acertei, né?")
+    else:
+        m.voz.falar("Hmm, não te conheco ainda. Fala: Mike, aprende meu rosto.")
+
+
+def imitar(m, t):
+    if not m.camera:
+        m.voz.falar("Estou sem câmera agora.")
+        return
+    m.voz.falar("Modo imitação ligado! Mexe o braço que eu copio. Para parar, fala: Mike, para.")
+    m.camera.modo = "imitar"
+
+
+def parar(m, t):
+    if m.camera:
+        m.camera.modo = "olhos"
+    m.pico.mover(**BRACO_DESCANSO, MIC=config.MIC_BAIXO)
+    m.voz.falar("Parei.")
+
+
+# ====================================================================== movimentos
+def _braco_livre(m):
+    """Animacoes só mexem no braço se a imitação não estiver usando ele."""
+    if m.camera and m.camera.modo == "imitar":
+        m.camera.modo = "olhos"
+
+
+def levantar_bracos(m, t):
+    _braco_livre(m)
+    m.pico.mover(S2=100, S3=20, MIC=config.MIC_CIMA)
+    m.voz.falar("Braços para cima!", levantar_mic=False)
+
+
+def abaixar_bracos(m, t):
+    m.pico.mover(**BRACO_DESCANSO, MIC=config.MIC_BAIXO)
+    m.voz.falar("Braços para baixo.", levantar_mic=False)
+
+
+def acenar(m, t, falar=True):
+    _braco_livre(m)
+    m.pico.mover(S1=90, S2=90, S3=60, F1=0, F2=0, F3=0, F4=0)
+    time.sleep(0.6)
+    for _ in range(3):
+        m.pico.mover(S3=30)
+        time.sleep(0.35)
+        m.pico.mover(S3=80)
+        time.sleep(0.35)
+    m.pico.mover(**BRACO_DESCANSO)
+    if falar:
+        m.voz.falar("Tchauzinho! Ou oi. Serve para os dois.", levantar_mic=False)
+
+
+def piscadinha(m, t):
+    m.olho.piscar(time.time())
+    m.voz.falar("Pisquei pra você.", levantar_mic=False)
+
+
+def danca_67(m, t):
+    """Dancinha do 67: as maos sobem e descem alternadas, olho rolando, LED arco-iris."""
+    _braco_livre(m)
+    m.pico.arcoiris()
+    m.voz.falar("Seis sete!", levantar_mic=False)
+    agora = time.time()
+    for i in range(6):
+        if i % 2 == 0:
+            m.pico.mover(S1=60, S3=40, MIC=config.MIC_CIMA * 0.3)
+        else:
+            m.pico.mover(S1=110, S3=80, MIC=config.MIC_CIMA * 0.8)
+        m.olho.olhar(time.time(), 0.15 if i % 2 else 0.85, 0.5, 0.4)
+        time.sleep(0.4)
+    m.pico.mover(**BRACO_DESCANSO, MIC=config.MIC_BAIXO)
+    m.olho.piscar(agora + 3, 2)
+
+
+def dormir(m, t):
+    m.voz.falar("Vou tirar um cochilo. Para me acordar, fala: Mike, acorda.")
+    m.olho.dormindo = True
+    m.dormindo = True
+    m.pico.cor("apagado")
+
+
+# ====================================================================== mao: jogos e dedos
+def _ler_mao(m, segundos=1.5, funcao=None):
+    """Le a sua mao pela camera por alguns segundos e devolve o resultado mais votado de funcao(curl)."""
+    import gestos
+    votos, fim = [], time.time() + segundos
+    while time.time() < fim:
+        curl = m.camera.mao(0.3)
+        if curl is not None:
+            votos.append(funcao(curl))
+        time.sleep(0.08)
+    return gestos.mais_votado(votos)
+
+
+def _modo_mao(m):
+    """Liga a camera no modo de ler a mao. Devolve o modo anterior (para voltar depois)."""
+    anterior = m.camera.modo
+    m.camera.modo = "mao"
+    return anterior if anterior in ("olhos", "imitar", "dedos") else "olhos"
+
+
+def pedra_papel_tesoura(m, t):
+    import gestos
+    if not m.camera:
+        m.voz.falar("Estou sem câmera agora.")
+        return
+    _braco_livre(m)
+    anterior = _modo_mao(m)
+    placar = {"mike": 0, "voce": 0, "empate": 0}
+    m.voz.falar("Pedra, papel e tesoura! Mostra a mão para a câmera. Quando eu falar já, você joga.")
+    try:
+        while True:
+            m.pico.mover(**gestos.mao_jogada("pedra"))
+            minha = gestos.mike_escolhe()
+            m.voz.falar("Pedra... papel... tesoura... já!", levantar_mic=False)
+            m.pico.mover(**gestos.mao_jogada(minha))
+            sua = _ler_mao(m, 1.5, gestos.jogada)
+            if sua is None:
+                m.voz.falar("Não vi a sua mão! Mostra ela bem na frente da câmera.")
+            else:
+                r = gestos.vencedor(minha, sua)
+                placar[r] += 1
+                m.olho.piscar(time.time())
+                if r == "mike":
+                    m.pico.cor("verde")
+                    m.voz.falar(f"Eu joguei {minha} e você {sua}. Ganhei! " +
+                                random.choice(["Sou bom nisso.", "Treinei a noite toda.", "Um olho só e mesmo assim enxerguei."]))
+                elif r == "voce":
+                    m.pico.cor("vermelho")
+                    m.voz.falar(f"Eu joguei {minha} e você {sua}. Você ganhou! " +
+                                random.choice(["Sorte de principiante.", "Quero revanche!", "Tá bom, essa foi sua."]))
+                else:
+                    m.pico.cor("amarelo")
+                    m.voz.falar(f"Os dois jogaram {minha}. Empate!")
+            if not m.voz.sim("Mais uma?"):
+                break
+        m.voz.falar(f"Placar final: eu {placar['mike']}, você {placar['voce']}. " +
+                    ("Fui o campeão!" if placar["mike"] > placar["voce"] else
+                     "Você foi melhor hoje." if placar["voce"] > placar["mike"] else "Empatamos!"))
+    finally:
+        m.camera.modo = anterior
+        m.pico.mover(**BRACO_DESCANSO)
+
+
+def copiar_dedos(m, t):
+    if not m.camera:
+        m.voz.falar("Estou sem câmera agora.")
+        return
+    m.voz.falar("Mostra a mão para a câmera que eu copio os seus dedos. Para parar, fala: Mike, para.")
+    m.camera.modo = "dedos"
+
+
+def mostrar_numero(m, t):
+    """'Mike, mostra 3 dedos' / 'conta nos dedos ate 4'."""
+    import re
+    import gestos
+    from comandos import NUMEROS
+    n = None
+    for p in t.split():
+        if re.fullmatch(r"\d+", p):
+            n = int(p)
+        elif p in NUMEROS:
+            n = NUMEROS[p]
+    _braco_livre(m)
+    if n is None:                                   # sem numero: conta de 1 ate 4
+        m.voz.falar("Contando nos dedos!", levantar_mic=False)
+        for i in range(1, 5):
+            m.pico.mover(**gestos.mao_numero(i))
+            m.voz.falar(str(i), levantar_mic=False)
+            time.sleep(0.2)
+    elif n > 4:
+        m.pico.mover(**gestos.mao_numero(4))
+        m.voz.falar(f"Eu só tenho quatro dedos nessa mão! Mostro quatro e você imagina o resto até {n}.")
+    else:
+        m.pico.mover(**gestos.mao_numero(n))
+        m.voz.falar(f"Olha aqui: {n}!" if n else "Zero! Mão fechada.", levantar_mic=False)
+    time.sleep(1.5)
+    m.pico.mover(**{k: BRACO_DESCANSO[k] for k in ("F1", "F2", "F3", "F4")})
+
+
+def quantos_dedos(m, t):
+    import gestos
+    if not m.camera:
+        m.voz.falar("Estou sem câmera agora.")
+        return
+    anterior = _modo_mao(m)
+    try:
+        m.voz.falar("Mostra a mão para a câmera.")
+        n = _ler_mao(m, 2.0, gestos.contar_dedos)
+    finally:
+        m.camera.modo = anterior
+    if n is None:
+        m.voz.falar("Não achei a sua mão. Chega mais perto da câmera.")
+        return
+    m.pico.mover(**gestos.mao_numero(min(n, 4)))
+    m.voz.falar(f"Você está mostrando {n} {'dedo' if n == 1 else 'dedos'}!" + (" Eu só consigo mostrar quatro." if n > 4 else ""))
+    time.sleep(1.0)
+    m.pico.mover(**{k: BRACO_DESCANSO[k] for k in ("F1", "F2", "F3", "F4")})
+
+
+# ====================================================================== apresentacao
+def apresentacao(m, t):
+    import gestos
+    _braco_livre(m)
+    agora = time.time
+    m.pico.arcoiris()
+    m.olho.piscar(agora(), 2)
+    acenar(m, t, falar=False)
+    m.voz.falar("Olá, pessoal! Eu sou o Mike. Um olho só, mas enxergo tudo, e muito bem.")
+    m.olho.olhar(agora(), 0.15, 0.45, 2.5)
+    m.voz.falar("Oi você aí desse lado!", levantar_mic=False)
+    m.olho.olhar(agora(), 0.85, 0.45, 2.5)
+    m.voz.falar("E você também, não pensa que eu esqueci.", levantar_mic=False)
+    m.olho.olhar(agora(), 0.5, 0.45, 1.0)
+    m.voz.falar("Eu sou um robô assistente. Meu olho segue o seu rosto, eu pisco sozinho "
+                "e reconheço quem eu já conheço.")
+    m.olho.piscar(agora())
+    m.voz.falar("Eu tenho uma mão com quatro dedos. Olha só:", levantar_mic=False)
+    for i in range(1, 5):
+        m.pico.mover(**gestos.mao_numero(i))
+        time.sleep(0.45)
+    m.pico.mover(**gestos.mao_jogada("papel"))
+    m.voz.falar("Eu converso com inteligência artificial que roda aqui mesmo, sem internet. "
+                "Também conto piada, faço conta, cuido da agenda, jogo pedra, papel e tesoura "
+                "e até imito o seu braço.")
+    danca_67(m, t)
+    equipe = [n for n in config.EQUIPE if n]
+    if equipe:
+        nomes = equipe[0] if len(equipe) == 1 else ", ".join(equipe[:-1]) + " e " + equipe[-1]
+        escola = f", do {config.ESCOLA}" if config.ESCOLA else ""
+        m.voz.falar(f"Eu fui feito por {nomes}{escola}. Palmas para eles!")
+    else:
+        m.voz.falar("Eu fui feito por estudantes muito talentosos. Palmas para eles!")
+    m.pico.arcoiris()
+    m.voz.falar("Para falar comigo, é só dizer Mike e o pedido. Quem quer ser o primeiro?")
+    m.pico.mover(**BRACO_DESCANSO, MIC=config.MIC_BAIXO)
+
+
+# ====================================================================== IA
+def conversar(m, t):
+    from ia import IAIndisponivel
+    pergunta = t
+    m.olho.olhar(time.time(), 0.7, 0.25, 1.0)                 # olhar "pensando"
+    m.pico.cor("roxo")
+    try:
+        resposta = m.ia.perguntar(pergunta)
+    except IAIndisponivel as e:
+        print("[ia]", e)
+        m.voz.falar("Minha inteligência está dormindo. Abre o Ollama no computador.")
+        return
+    except Exception as e:
+        print("[ia] erro:", e)
+        m.voz.falar("Deu um nó no meu cérebro. Pergunta de novo?")
+        return
+    m.voz.falar(resposta or "Fiquei sem palavras. Isso é raro.")
+
+
+def esquecer_conversa(m, t):
+    m.ia.esquecer()
+    m.voz.falar("Pronto, esqueci a nossa conversa. Quem é você mesmo?")
+
+
+# ====================================================================== tabela de comandos
+COMANDOS = [
+    Comando("tchau", tchau, ["desligar", "desliga", "ate mais", "tchau mike"], exatos=["tchau", "adeus", "sair"]),
+    Comando("parar", parar, ["para de imitar", "chega de imitar", "pode parar", "parar de imitar"],
+            exatos=["para", "parar", "chega", "pare"]),
+    Comando("imitar", imitar, ["me imita", "imita", "imitar", "me copia", "copia meu braco", "modo imitacao"]),
+    Comando("oi", oi, ["oi", "ola", "e ai", "bom dia", "boa tarde", "boa noite"]),
+    Comando("quem e voce", quem_e_voce, ["quem e voce", "qual seu nome", "qual o seu nome"]),
+    Comando("apresentacao", apresentacao, ["se apresenta", "se apresente", "apresente se", "apresentacao",
+                                           "modo apresentacao", "apresenta pra galera", "fala com o publico"]),
+    Comando("ajuda", ajuda, ["o que voce sabe fazer", "o que voce faz", "ajuda", "comandos"]),
+    Comando("hora", hora, ["que horas sao", "que hora e", "horas", "hora"]),
+    Comando("data", data, ["que dia e hoje", "que dia hoje", "qual a data", "data de hoje", "que dia e"]),
+    Comando("conta", conta, ["quanto e", "quanto da", "calcula", "matematica", "conta de", "faz uma conta"]),
+    Comando("piada", piada, ["piada", "piadas", "algo engracado", "me faz rir"]),
+    Comando("sorte", sorte, ["sorte", "minha sorte", "biscoito da sorte", "frase do dia", "fortuna"]),
+    Comando("jogo da velha", jogo_da_velha, ["jogo da velha", "jogar", "vamos jogar", "jogo"]),
+    Comando("agenda anotar", agenda_anotar, ["anota na agenda", "adiciona na agenda", "coloca na agenda", "anota", "lembrete"]),
+    Comando("agenda ler", agenda_ler, ["le a agenda", "ler a agenda", "ler agenda", "minha agenda", "ver agenda",
+                                       "o que tem na agenda", "compromissos"]),
+    Comando("agenda limpar", agenda_limpar, ["limpa a agenda", "limpar agenda", "apaga a agenda", "limpar a agenda"]),
+    Comando("clima", clima, ["clima", "previsao do tempo", "como esta o tempo", "vai chover", "temperatura"]),
+    Comando("pesquisar", pesquisar, ["pesquisa", "pesquisar", "procura", "procurar", "google"]),
+    Comando("formula 1", formula1, ["formula 1", "formula um", "f1"]),
+    Comando("email", email, ["manda um email", "mandar email", "enviar email", "email", "e mail", "correio"]),
+    Comando("ler texto", ler_texto, ["le esse texto", "ler texto", "le isso", "le pra mim", "o que esta escrito"]),
+    Comando("aprender rosto", aprender_rosto, ["aprende meu rosto", "aprenda meu rosto", "aprender rosto",
+                                               "grava meu rosto", "meu nome e"]),
+    Comando("quem sou eu", quem_sou_eu, ["quem sou eu", "voce me conhece", "sabe quem eu sou", "reconhece"]),
+    Comando("levantar", levantar_bracos, ["levanta os bracos", "levantar braco", "levanta o braco", "bracos para cima",
+                                          "maos para cima", "levanta"]),
+    Comando("abaixar", abaixar_bracos, ["abaixa os bracos", "abaixar braco", "abaixa o braco", "bracos para baixo", "abaixa"]),
+    Comando("acenar", acenar, ["acena", "acenar", "da tchau", "da oi", "manda um tchau"]),
+    Comando("piscar", piscadinha, ["pisca", "piscadinha", "piscar", "pisca pra mim"]),
+    Comando("67", danca_67, ["67", "6 7", "seis sete", "dança", "danca", "dancar"]),
+    Comando("dormir", dormir, ["dorme", "dormir", "vai dormir", "descansa", "modo soneca"]),
+    Comando("papagaio", papagaio, ["repete", "repita", "papagaio"]),
+    Comando("pedra papel tesoura", pedra_papel_tesoura, ["pedra papel e tesoura", "pedra papel tesoura", "jokenpo",
+                                                         "joquempo", "jo ken po", "pedra papel", "jogar jokenpo"]),
+    Comando("copiar dedos", copiar_dedos, ["copia meus dedos", "copia os meus dedos", "imita minha mao",
+                                           "imita a minha mao", "copia minha mao", "imita meus dedos"]),
+    Comando("quantos dedos", quantos_dedos, ["quantos dedos", "conta meus dedos", "quantos dedos eu tenho"]),
+    Comando("mostrar numero", mostrar_numero, ["dedos", "conta nos dedos", "mostra nos dedos", "conta ate"]),
+    Comando("esquecer", esquecer_conversa, ["esquece a conversa", "esquece tudo", "nova conversa"]),
+]

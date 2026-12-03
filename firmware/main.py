@@ -1,0 +1,244 @@
+# Mike - Raspberry Pi Pico (MicroPython)
+#
+# O Pico so mexe os servos (sinal direto dos pinos GP, energia pela placa Etapa Shield) (e, se existir, o anel de LED). Toda a inteligencia fica no PC.
+# Como instalar: abra este arquivo no Thonny e use  Arquivo > Salvar como > Raspberry Pi Pico > main.py
+#
+# O PC manda uma linha de texto por vez pela USB, por exemplo:
+#     OX=90 OY=85 PAL=40
+#     S1=90 S2=20 S3=45 F1=120 F2=100 F3=100 F4=60 MIC=30
+# Pode mandar so alguns servos. Angulos em graus (0-180), sempre presos aos limites abaixo.
+# Outros comandos:
+#     PING            -> responde PONG
+#     HOME            -> todos os servos voltam para a posicao de descanso
+#     OFF             -> desliga o PWM (servos ficam soltos)
+#     LIST            -> mostra a tabela de servos
+#     COR r g b       -> pinta o anel de LED (0-255 cada)   [so se LED_PIN existir]
+#     ARCOIRIS        -> anima o anel em arco-iris          [so se LED_PIN existir]
+# Se nada chegar por TIMEOUT_MS, tudo volta devagar para HOME (seguranca).
+# Para testar sem o PC: com o Thonny conectado, digite no Shell, ex.:  OX=60  e Enter.
+
+import sys
+import time
+import select
+from machine import Pin, PWM
+
+# Placa "Etapa Shield": as pilhas entram nos bornes + e -, cada servo vai num conector triplo
+# (marrom = GND, vermelho = +, laranja = sinal) e cada sinal sai num pino da fileira de cima,
+# que voce liga com um jumper no GP do Pico escrito abaixo. Ligue tambem um GND da placa no GND do Pico.
+# A placa tem 7 conectores; os outros 4 servos usam uma segunda placa ou o barramento extra (veja o esquema).
+#
+# nome: (GPIO do Pico, min, max, descanso, velocidade em graus por tick de 20 ms)
+# Os limites largos daqui sao so a protecao final. Os limites finos ficam no PC (calibracao.json).
+#
+# DUAS PICOS: o mesmo main.py vai nas duas. O arquivo placa.txt (no Pico) diz qual e qual:
+#     A     -> Pico 1: olho, microfone, ombro e cotovelo (GP2 a GP8)
+#     B     -> Pico 2: os 4 dedos (GP2 a GP5)
+#     sem placa.txt -> UNICA: todos os 11 servos numa Pico so (tabela abaixo)
+# Para gravar: python configurar_pico.py A   (ou B), com so aquela Pico ligada na USB.
+PLACA = "UNICA"
+try:
+    with open("placa.txt") as _f:
+        PLACA = _f.read().strip().upper() or "UNICA"
+except OSError:
+    pass
+
+SERVOS = {
+    # ---- Etapa Shield 1: conectores 1 a 7 -> GP2 a GP8
+    "OX": (2, 0, 180, 90, 8),  # olho para os lados
+    "OY": (3, 0, 180, 90, 8),  # olho para cima/baixo
+    "PAL": (4, 0, 180, 90, 30),  # palpebra (rapida, para piscar)
+    # braco do microfone
+    "MIC": (5, 0, 120, 0, 4),  # sobe/desce
+    # braco articulado: ombro e cotovelo
+    "S1": (6, 10, 170, 90, 4),  # ombro frente/tras (dentro do corpo)
+    "S2": (7, 0, 110, 10, 4),  # ombro para o lado (na tampa do ombro)
+    "S3": (8, 0, 100, 90, 4),  # cotovelo (90 = antebraco para frente)
+    # ---- Etapa Shield 2 (ou barra de pinos): os 4 dedos -> GP9 a GP12
+    "F1": (9, 0, 180, 0, 8),  # dedo indicador
+    "F2": (10, 0, 180, 0, 8),  # dedo medio
+    "F3": (11, 0, 180, 0, 8),  # anelar + minimo
+    "F4": (12, 0, 180, 0, 8),  # polegar
+}
+# Para ligar so o olho agora, pode apagar (ou deixar) as outras linhas: servo sem nada no pino nao faz mal.
+
+if PLACA == "A":
+    SERVOS = {k: v for k, v in SERVOS.items() if k in ("OX", "OY", "PAL", "MIC", "S1", "S2", "S3")}
+elif PLACA == "B":
+    # Pico 2 com a sua propria Etapa Shield: conectores 1 a 4 -> GP2 a GP5
+    SERVOS = {
+        "F1": (2, 0, 180, 0, 8),  # dedo indicador
+        "F2": (3, 0, 180, 0, 8),  # dedo medio
+        "F3": (4, 0, 180, 0, 8),  # anelar + minimo
+        "F4": (5, 0, 180, 0, 8),  # polegar
+    }
+
+LED_PIN = None        # anel de LED (NeoPixel/WS2812): coloque o GPIO aqui, ex. 15. None = sem LED
+NUM_LEDS = 12
+
+MIN_US, MAX_US = 500, 2400       # pulso do SG90 (0 .. 180 graus)
+TICK_MS = 20
+TIMEOUT_MS = 3000
+
+_pwm = {}
+_pos = {}
+_target = {}
+_enabled = True
+_leds = None
+_rainbow = -1
+
+
+def _write(name, deg):
+    us = MIN_US + (MAX_US - MIN_US) * deg / 180.0
+    _pwm[name].duty_u16(int(us * 65535 / 20000))
+
+
+def clamp(name, deg):
+    _, lo, hi, _, _ = SERVOS[name]
+    return max(lo, min(hi, deg))
+
+
+def setup():
+    global _leds
+    for name, (gpio, lo, hi, home, spd) in SERVOS.items():
+        p = PWM(Pin(gpio))
+        p.freq(50)
+        _pwm[name] = p
+        _pos[name] = float(home)
+        _target[name] = float(home)
+        _write(name, home)
+    if LED_PIN is not None:
+        import neopixel
+        _leds = neopixel.NeoPixel(Pin(LED_PIN), NUM_LEDS)
+        fill(0, 0, 0)
+
+
+def fill(r, g, b):
+    if _leds is None:
+        return
+    for i in range(NUM_LEDS):
+        _leds[i] = (r, g, b)
+    _leds.write()
+
+
+def _wheel(pos):
+    pos = pos & 255
+    if pos < 85:
+        return (255 - pos * 3, pos * 3, 0)
+    if pos < 170:
+        pos -= 85
+        return (0, 255 - pos * 3, pos * 3)
+    pos -= 170
+    return (pos * 3, 0, 255 - pos * 3)
+
+
+def rainbow_step():
+    global _rainbow
+    if _leds is None or _rainbow < 0:
+        return
+    for i in range(NUM_LEDS):
+        _leds[i] = _wheel(i * 256 // NUM_LEDS + _rainbow)
+    _leds.write()
+    _rainbow += 4
+    if _rainbow > 255 * 3:
+        _rainbow = -1
+
+
+def home():
+    for name, v in SERVOS.items():
+        _target[name] = float(v[3])
+
+
+def parse_line(line):
+    """Devolve um dict {nome: angulo}, uma string de comando, uma tupla ("COR", r, g, b) ou None."""
+    line = line.strip()
+    if not line:
+        return None
+    up = line.upper()
+    if up in ("PING", "HOME", "OFF", "LIST", "ARCOIRIS", "QUEM"):
+        return up
+    if up.startswith("COR"):
+        try:
+            r, g, b = [max(0, min(255, int(x))) for x in up.split()[1:4]]
+            return ("COR", r, g, b)
+        except (ValueError, IndexError):
+            return None
+    out = {}
+    for tok in line.replace(",", " ").split():
+        if "=" not in tok:
+            continue
+        k, v = tok.split("=", 1)
+        k = k.strip().upper()
+        if k in SERVOS:
+            try:
+                out[k] = float(v)
+            except ValueError:
+                pass
+    return out
+
+
+def step():
+    if not _enabled:
+        return
+    for name, v in SERVOS.items():
+        spd = v[4]
+        cur, tgt = _pos[name], _target[name]
+        if cur != tgt:
+            d = tgt - cur
+            if d > spd:
+                d = spd
+            elif d < -spd:
+                d = -spd
+            _pos[name] = cur + d
+            _write(name, _pos[name])
+
+
+def main():
+    global _enabled, _rainbow
+    setup()
+    poll = select.poll()
+    poll.register(sys.stdin, select.POLLIN)
+    buf = ""
+    last_rx = time.ticks_ms()
+    print("MIKE PICO PRONTO")
+    while True:
+        while poll.poll(0):
+            ch = sys.stdin.read(1)
+            if ch in ("\n", "\r"):
+                cmd = parse_line(buf)
+                buf = ""
+                if cmd is None:
+                    continue
+                last_rx = time.ticks_ms()
+                if cmd == "PING":
+                    print("PONG")
+                elif cmd == "HOME":
+                    _enabled = True
+                    home()
+                elif cmd == "OFF":
+                    _enabled = False
+                    for p in _pwm.values():
+                        p.duty_u16(0)
+                elif cmd == "QUEM":
+                    print("SERVOS", PLACA, ",".join(SERVOS))
+                elif cmd == "LIST":
+                    for n, v in SERVOS.items():
+                        print(n, v, round(_pos[n], 1))
+                elif cmd == "ARCOIRIS":
+                    _rainbow = 0
+                elif isinstance(cmd, tuple):
+                    _rainbow = -1
+                    fill(cmd[1], cmd[2], cmd[3])
+                else:
+                    _enabled = True
+                    for k, v in cmd.items():
+                        _target[k] = clamp(k, v)
+            elif len(buf) < 200:
+                buf += ch
+        if time.ticks_diff(time.ticks_ms(), last_rx) > TIMEOUT_MS:
+            home()
+        step()
+        rainbow_step()
+        time.sleep_ms(TICK_MS)
+
+
+main()

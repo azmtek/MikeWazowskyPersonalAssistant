@@ -1,0 +1,50 @@
+"""IA local e gratuita com o Ollama (funciona sem internet depois de baixar o modelo).
+
+Instalar uma vez:
+    1. baixe e instale o Ollama: https://ollama.com/download
+    2. no terminal:  ollama pull llama3.2:3b
+O Ollama fica rodando sozinho no Windows depois de instalado.
+"""
+import re
+
+import requests
+
+import config
+
+
+class IAIndisponivel(Exception):
+    pass
+
+
+class IA:
+    def __init__(self, modelo=config.OLLAMA_MODELO, url=config.OLLAMA_URL, memoria=10):
+        self.modelo, self.url, self.memoria = modelo, url, memoria
+        self.historico = []
+
+    def perguntar(self, texto):
+        msgs = [{"role": "system", "content": config.PERSONALIDADE}]
+        msgs += self.historico[-self.memoria:]
+        msgs.append({"role": "user", "content": texto})
+        try:
+            r = requests.post(self.url, json={
+                "model": self.modelo, "messages": msgs, "stream": False,
+                "options": {"num_predict": 150, "temperature": 0.8},
+            }, timeout=90)
+        except requests.exceptions.ConnectionError:
+            raise IAIndisponivel("O Ollama nao esta rodando")
+        if r.status_code == 404:
+            raise IAIndisponivel(f"Modelo {self.modelo} nao instalado. Rode: ollama pull {self.modelo}")
+        r.raise_for_status()
+        resposta = limpar(r.json().get("message", {}).get("content", ""))
+        self.historico += [{"role": "user", "content": texto}, {"role": "assistant", "content": resposta}]
+        return resposta
+
+    def esquecer(self):
+        self.historico = []
+
+
+def limpar(texto):
+    """Tira o que nao fica bom falado: asteriscos, emojis, markdown."""
+    t = re.sub(r"[*_#`>]", "", texto)
+    t = re.sub(r"[\U0001F000-\U0001FAFF☀-➿]", "", t)
+    return re.sub(r"\s+", " ", t).strip()

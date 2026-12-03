@@ -1,0 +1,93 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Mike: calibrar olho",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "args": [
+        "calibrar.py"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/pc"
+      },
+      "presentation": {
+        "focus": true,
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Mike: rodar tudo",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "args": [
+        "mike.py"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/pc"
+      },
+      "presentation": {
+        "focus": true,
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Mike: teclado (sem microfone)",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "args": [
+        "mike.py",
+        "--teclado"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/pc"
+      },
+      "presentation": {
+        "focus": true,
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pico: gravar firmware como A (olho e braco)",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "args": [
+        "configurar_pico.py",
+        "A"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/pc"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pico: gravar firmware como B (dedos)",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "args": [
+        "configurar_pico.py",
+        "B"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/pc"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Pico: gravar firmware como UNICA (tudo numa Pico)",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "args": [
+        "configurar_pico.py",
+        "UNICA"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/pc"
+      },
+      "problemMatcher": []
+    }
+  ]
+}

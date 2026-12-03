@@ -1,0 +1,159 @@
+"""MIKE - programa principal. Roda no PC; o Pico so mexe os motores.
+
+    python mike.py                     tudo ligado (Pico, camera, microfone)
+    python mike.py --teclado           voce DIGITA em vez de falar (bom para testar)
+    python mike.py --sem-pico          sem o Pico ligado (mostra os comandos no terminal)
+    python mike.py --sem-camera        sem camera
+    python mike.py --imitar            ja comeca imitando o seu braco
+    python mike.py --braco esquerdo    o Mike copia o seu braco esquerdo (padrao: direito)
+    python mike.py --porta COM5        se ele nao achar o Pico sozinho (duas Picos: --porta COM5,COM7)
+    python mike.py --sem-reacoes       sem acenar/sorrir/cochilar sozinho
+
+Fale "Mike" e o comando, ex.: "Mike, que horas sao?". So "Mike" -> ele responde "Oi?" e espera.
+Na janela da camera, q fecha tudo. No terminal, Ctrl+C.
+"""
+import argparse
+import random
+import sys
+import threading
+import time
+import traceback
+
+import config
+from comandos import calcular, escolher, tirar_ativacao
+from habilidades import COMANDOS, conta, conversar
+from ia import IA
+from olhos import Olho
+from pico import Pico
+
+
+class Mike:
+    def __init__(self, args):
+        self.rodando = True
+        self.dormindo = False
+        self.pico = Pico(args.porta, falso=args.sem_pico, mostrar=args.debug)
+        self.olho = Olho(config.OLHO, config.PISCAR_A_CADA)
+        self.camera = None
+        if not args.sem_camera:
+            from camera import Camera
+            self.camera = Camera(self.pico, self.olho, mostrar=not args.sem_janela,
+                                 braco="left" if args.braco == "esquerdo" else "right")
+            if args.imitar:
+                self.camera.modo = "imitar"
+            self.camera.start()
+        else:
+            self._olho_sem_camera()
+        from voz import Voz
+        self.voz = Voz(self.pico, teclado=args.teclado, ao_mudar_legenda=self._legenda)
+        self.ia = IA()
+        self.teclado = args.teclado
+        self.acao = threading.Lock()          # so uma acao por vez (comando ou reacao sozinha)
+        self.comportamento = None
+        if self.camera and not args.sem_reacoes:
+            from comportamento import Comportamento
+            self.comportamento = Comportamento(self)
+            self.comportamento.start()
+
+    def _legenda(self, texto):
+        if self.camera:
+            self.camera.legenda = texto
+
+    def _olho_sem_camera(self):
+        # sem camera o olho continua vivo: passeia e pisca
+        import threading
+
+        def laco():
+            while self.rodando:
+                self.pico.mover(**self.olho.atualizar(time.time(), None))
+                time.sleep(0.05)
+        threading.Thread(target=laco, daemon=True).start()
+
+    # ---------------------------------------------------------------- um comando
+    def executar(self, texto):
+        cmd = escolher(texto, COMANDOS)
+        if cmd is None and calcular(texto) is not None:
+            funcao, nome = conta, "conta"
+        elif cmd is None:
+            funcao, nome = conversar, "IA"
+        else:
+            funcao, nome = cmd.funcao, cmd.nome
+        print(f"[comando] {nome}")
+        with self.acao:
+            if self.comportamento:
+                self.comportamento.acordar()
+            try:
+                funcao(self, texto)
+            except Exception:
+                traceback.print_exc()
+                self.pico.cor("vermelho")
+                self.voz.falar("Ih, deu um erro aqui dentro. Olha o terminal.")
+
+    # ---------------------------------------------------------------- laco principal
+    def rodar(self):
+        self.pico.home()
+        self.voz.falar(random.choice([
+            "Mike ligado! Fala Mike e o que você quer.",
+            "Oi! Mike na área. É só chamar.",
+        ]))
+        while self.rodando:
+            if self.camera and self.camera.pediu_sair:
+                break
+            frase = self.voz.ouvir()
+            if not frase:
+                continue
+            ativou, resto = tirar_ativacao(frase, config.PALAVRAS_DE_ATIVACAO)
+            if self.teclado and not ativou:          # digitando, nao precisa escrever "Mike"
+                ativou, resto = True, frase
+            if not ativou:
+                continue
+            if self.dormindo:
+                if any(p in resto for p in ("acorda", "acordar", "levanta", "bom dia")):
+                    self.dormindo = False
+                    self.olho.dormindo = False
+                    self.olho.piscar(time.time(), 2)
+                    self.voz.falar("Hum? Ah, oi! Eu não estava dormindo, estava descansando o olho.")
+                continue
+            if not resto:
+                self.olho.piscar(time.time())
+                self.voz.falar(random.choice(["Oi?", "Fala!", "Pode falar."]), levantar_mic=False)
+                resto = self.voz.ouvir()
+                if not resto:
+                    continue
+            self.executar(resto)
+
+    def desligar(self):
+        self.rodando = False
+        if self.camera:
+            self.camera.parar()
+        self.pico.fechar()
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Mike, o assistente")
+    ap.add_argument("--porta")
+    ap.add_argument("--teclado", action="store_true", help="digitar em vez de falar")
+    ap.add_argument("--sem-pico", action="store_true")
+    ap.add_argument("--sem-camera", action="store_true")
+    ap.add_argument("--sem-janela", action="store_true", help="camera ligada mas sem mostrar a janela")
+    ap.add_argument("--imitar", action="store_true")
+    ap.add_argument("--braco", choices=["direito", "esquerdo"], default="direito")
+    ap.add_argument("--debug", action="store_true", help="mostra tudo o que vai para o Pico")
+    ap.add_argument("--sem-reacoes", action="store_true",
+                    help="sem acenar/sorriso/cochilo sozinho (so responde quando chamam)")
+    args = ap.parse_args()
+
+    try:
+        mike = Mike(args)
+    except RuntimeError as e:
+        sys.exit(f"ERRO: {e}\nDica: rode com --sem-pico para testar sem o Pico.")
+    try:
+        mike.rodar()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        mike.desligar()
+        print("Mike desligado.")
+
+
+if __name__ == "__main__":
+    main()
