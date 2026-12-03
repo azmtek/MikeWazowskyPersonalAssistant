@@ -50,6 +50,19 @@ class IA:
         self.historico += [{"role": "user", "content": texto}, {"role": "assistant", "content": resposta}]
         return resposta
 
+    def tarefa(self, instrucao, texto):
+        """Pergunta avulsa (sem personalidade nem memoria), ex.: traduzir."""
+        try:
+            r = requests.post(self.url, json={
+                "model": self.modelo, "stream": False, "keep_alive": config.OLLAMA_MANTER,
+                "messages": [{"role": "system", "content": instrucao}, {"role": "user", "content": texto}],
+                "options": {"num_predict": 80, "temperature": 0.2},
+            }, timeout=60)
+        except requests.exceptions.ConnectionError:
+            raise IAIndisponivel("O Ollama nao esta rodando")
+        r.raise_for_status()
+        return limpar(r.json().get("message", {}).get("content", ""))
+
     def esquecer(self):
         self.historico = []
 

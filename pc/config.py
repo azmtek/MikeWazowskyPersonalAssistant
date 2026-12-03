@@ -108,3 +108,8 @@ def ler_env():
 
 carregar_calibracao()
 ler_env()
+
+# ---------------------------------------------------------------- hardware extra (opcional)
+# Botao de falar (GP14 da Pico) e sensor de toque (GP15): veja o firmware/main.py.
+BOTAO_OUVE_SEGUNDOS = 10     # depois de apertar o botao, ouve a proxima frase sem precisar dizer "Mike"
+MICROFONE = None             # parte do nome do microfone, ex. "USB" ou "Lapela". None = o padrao do Windows

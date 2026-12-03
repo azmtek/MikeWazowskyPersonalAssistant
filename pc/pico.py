@@ -50,12 +50,16 @@ def dividir(angulos, servos_por_placa):
     return partes
 
 
+EVENTOS = ("BOTAO", "TOQUE")       # o que a Pico avisa sozinha (botao de falar, sensor de toque)
+
+
 class _Placa:
     """Uma Pico ligada numa porta."""
 
-    def __init__(self, porta, mostrar):
+    def __init__(self, porta, mostrar, ao_evento=None):
         import serial
         self.porta, self.mostrar = porta, mostrar
+        self.ao_evento = ao_evento     # chamado com "BOTAO" / "TOQUE"
         self.servos = None             # None = ainda nao sabe -> manda tudo
         self.nome = "?"
         self.trava = threading.Lock()
@@ -122,6 +126,9 @@ class _Placa:
                     self.nome = partes[1] if len(partes) > 1 else "?"
                     self.servos = set(partes[2].split(",")) if len(partes) > 2 else set()
                     self.respondeu_quem.set()
+                elif txt in EVENTOS:
+                    if self.ao_evento:
+                        self.ao_evento(txt)
                 elif txt and txt != "PONG" and self.mostrar:
                     print(f"[pico {self.porta}] ->", txt)
 
@@ -133,13 +140,14 @@ class Pico:
         self._rodando = True
         self.placas = []
         self.porta = None
+        self.ao_evento = None          # o Mike troca por uma funcao(evento)
         if not falso:
             portas = [p.strip() for p in porta.split(",")] if porta else achar_portas()
             if not portas:
                 raise RuntimeError("Pico nao encontrada. Portas: " + "; ".join(listar_portas() or ["nenhuma"]))
             for p in portas:
                 try:
-                    self.placas.append(_Placa(p, self.mostrar))
+                    self.placas.append(_Placa(p, self.mostrar, self._evento))
                 except RuntimeError as e:
                     if porta:            # a pessoa pediu essa porta: erro de verdade
                         raise
@@ -160,6 +168,19 @@ class Pico:
         falta = [s for s in ("OX", "OY", "PAL", "MIC", "S1", "S2", "S3") + DEDOS if s not in tem]
         if falta:
             print("[pico] AVISO: nenhuma Pico ligada tem", " ".join(falta), "(esses servos nao vao mexer)")
+
+    def _evento(self, nome):
+        if self.mostrar:
+            print("[pico] ->", nome)
+        if self.ao_evento:
+            try:
+                self.ao_evento(nome)
+            except Exception as e:
+                print("[pico] erro tratando", nome, e)
+
+    def simular(self, nome):
+        """Para testar sem o hardware: finge que a Pico mandou BOTAO ou TOQUE."""
+        self._evento(nome.upper())
 
     # ---------------------------------------------------------------- envio
     def enviar(self, linha):

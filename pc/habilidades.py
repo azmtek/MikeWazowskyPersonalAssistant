@@ -192,22 +192,31 @@ def agenda_limpar(m, t):
 def clima(m, t):
     import requests
     chave = os.environ.get("OPENWEATHER_KEY")
-    if not chave:
-        m.voz.falar("Eu preciso da chave do OpenWeather no arquivo ponto env para ver o clima.")
-        return
     cidade = depois_de(t, ["em", "no", "na"]) or config.CIDADE_PADRAO
+    if not chave:
+        return _clima_sem_chave(m, cidade)
     try:
         d = requests.get("https://api.openweathermap.org/data/2.5/weather",
-                         params={"q": cidade, "appid": chave, "lang": "pt_br", "units": "metric"}, timeout=8).json()
+                         params={"q": cidade if "," in cidade else cidade + ",BR", "appid": chave, "lang": "pt_br", "units": "metric"}, timeout=8).json()
     except Exception:
-        m.voz.falar("Sem internet eu não consigo olhar o céu. Olha pela janela!")
-        return
+        return _clima_sem_chave(m, cidade)
     if str(d.get("cod")) != "200":
-        m.voz.falar(f"Não achei a cidade {cidade}.")
-        return
+        return _clima_sem_chave(m, cidade)
     temp, desc, umid = d["main"]["temp"], d["weather"][0]["description"], d["main"]["humidity"]
+    cidade = d.get("name") or cidade.title()
     dica = " Leva guarda-chuva!" if "chuva" in desc else (" Passa protetor!" if temp > 28 else "")
     m.voz.falar(f"Em {cidade} está fazendo {temp:.0f} graus, {desc}, umidade de {umid} por cento.{dica}")
+
+
+def _clima_sem_chave(m, cidade):
+    import apis
+    r = apis.clima(cidade)
+    if not r:
+        m.voz.falar("Sem internet eu não consigo olhar o céu. Olha pela janela!")
+        return
+    nome, temp, desc, umid = r
+    dica = " Leva guarda-chuva!" if "chuva" in desc or "garoa" in desc else (" Passa protetor!" if temp > 28 else "")
+    m.voz.falar(f"Em {nome} está fazendo {temp:.0f} graus, {desc}, umidade de {umid:.0f} por cento.{dica}")
 
 
 def pesquisar(m, t):
@@ -770,6 +779,93 @@ def jogos_lista(m, t):
                 "e jogo da velha. Fala Mike e o nome do jogo!")
 
 
+# ====================================================================== APIs da internet (sem chave)
+ARTIGOS = ("um ", "uma ", "o ", "a ", "os ", "as ", "sobre ")
+
+
+def _limpar_termo(termo):
+    termo = (termo or "").strip(" ?")
+    mudou = True
+    while mudou:
+        mudou = False
+        for a in ARTIGOS:
+            if termo.startswith(a):
+                termo, mudou = termo[len(a):], True
+    return termo.strip()
+
+
+def wikipedia(m, t):
+    import apis
+    termo = _limpar_termo(depois_de(t, ["pesquisa na wikipedia", "procura na wikipedia", "wikipedia",
+                                        "me fala sobre", "me conta sobre", "o que e", "o que sao", "quem foi",
+                                        "quem inventou"]))
+    if "quem inventou" in t and termo:
+        termo = "invenção " + termo
+    if not termo:
+        termo = _limpar_termo(m.voz.perguntar("Sobre o que você quer saber?"))
+    if not termo:
+        return
+    m.olho.olhar(time.time(), 0.7, 0.25, 1.5)
+    m.pico.cor("roxo")
+    resumo = apis.wikipedia(termo)
+    if resumo:
+        m.voz.falar(resumo)
+    else:
+        conversar(m, t)                       # sem internet ou nada achado: a IA responde
+
+
+def dolar(m, t):
+    import apis
+    c = apis.moedas()
+    if not c:
+        m.voz.falar("Sem internet eu não consigo ver o dólar agora.")
+        return
+    if "euro" in t:
+        m.voz.falar(f"O euro está {apis.reais_falado(c['euro'])}.")
+    elif "bitcoin" in t:
+        m.voz.falar(f"Um bitcoin está valendo uns {int(c['bitcoin']):,} reais. Mais caro que eu!".replace(",", "."))
+    else:
+        m.voz.falar(f"O dólar está {apis.reais_falado(c['dolar'])}, e o euro {apis.reais_falado(c['euro'])}.")
+
+
+def hoje_na_historia(m, t):
+    import apis
+    r = apis.hoje_na_historia()
+    if not r:
+        m.voz.falar("Sem internet, a minha máquina do tempo não funciona.")
+        return
+    ano, texto = r
+    m.voz.falar(f"Num dia como hoje, em {ano}: {texto}")
+
+
+def estacao_espacial(m, t):
+    import apis
+    r = apis.estacao_espacial()
+    if not r:
+        m.voz.falar("Perdi o sinal da estação espacial. Sem internet não dá para ver.")
+        return
+    m.olho.olhar(time.time(), 0.5, 0.05, 2.5)              # olha para o ceu
+    onde = f"em cima de {r['lugar']}" if r["lugar"] else "em algum lugar no meio do caminho"
+    vel = f"{r['velocidade']:,.0f}".replace(",", ".")
+    oceano = r["lugar"].lower().startswith("oceano")
+    onde = (f"em cima do {r['lugar']}" if oceano else onde)
+    m.voz.falar(f"A Estação Espacial Internacional está agora {onde}, a {r['altitude']:.0f} quilômetros de altura, "
+                f"voando a {vel} quilômetros por hora!")
+
+
+def traduzir(m, t):
+    from ia import IAIndisponivel
+    m.olho.olhar(time.time(), 0.7, 0.25, 1.0)
+    m.pico.cor("roxo")
+    try:
+        r = m.ia.tarefa("Voce e um tradutor. Responda SO com a traducao pedida, curta, sem explicar. "
+                        "Se pedirem como se diz algo em outra lingua, de a frase traduzida.", t)
+    except IAIndisponivel:
+        m.voz.falar("Minha inteligência está dormindo. Abre o Ollama no computador.")
+        return
+    m.voz.falar(r or "Essa eu não sei traduzir.")
+
+
 # ====================================================================== IA
 def conversar(m, t):
     from ia import IAIndisponivel
@@ -853,5 +949,13 @@ COMANDOS = [
     Comando("mike mandou", mandou, ["mike mandou", "maike mandou", "seu mestre mandou", "o mestre mandou",
                                     "simon diz", "mandou"]),
     Comando("jogos", jogos_lista, ["que jogos", "quais jogos", "vamos brincar", "brincar", "jogos"]),
+    Comando("wikipedia", wikipedia, ["pesquisa na wikipedia", "procura na wikipedia", "wikipedia", "me fala sobre",
+                                     "me conta sobre", "o que e", "o que sao", "quem foi", "quem inventou"]),
+    Comando("dolar", dolar, ["dolar", "cotacao", "euro", "bitcoin", "quanto ta o dolar"]),
+    Comando("hoje na historia", hoje_na_historia, ["hoje na historia", "aconteceu hoje", "num dia como hoje",
+                                                   "fato historico", "curiosidade historica"]),
+    Comando("estacao espacial", estacao_espacial, ["estacao espacial", "onde esta a estacao", "iss"]),
+    Comando("traduzir", traduzir, ["como se diz", "como fala", "traduz", "traduzir", "traducao", "em ingles",
+                                   "em espanhol"]),
     Comando("esquecer", esquecer_conversa, ["esquece a conversa", "esquece tudo", "nova conversa"]),
 ]

@@ -12,3 +12,16 @@ def test_dividir_entre_duas_picos():
 def test_pico_sem_quem_recebe_tudo():
     (p,) = dividir({"OX": 90, "F1": 10}, [None])
     assert p == {"OX": 90, "F1": 10}
+
+
+def test_eventos_da_pico_chegam_no_mike():
+    from pico import Pico
+    p = Pico(falso=True)
+    vistos = []
+    p.ao_evento = vistos.append
+    p.simular("botao")
+    p.simular("TOQUE")
+    p.ao_evento = lambda n: 1 / 0          # erro no tratamento nao derruba nada
+    p.simular("BOTAO")
+    p.fechar()
+    assert vistos == ["BOTAO", "TOQUE"]

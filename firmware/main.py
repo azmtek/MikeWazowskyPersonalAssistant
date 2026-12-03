@@ -14,6 +14,10 @@
 #     LIST            -> mostra a tabela de servos
 #     COR r g b       -> pinta o anel de LED (0-255 cada)   [so se LED_PIN existir]
 #     ARCOIRIS        -> anima o anel em arco-iris          [so se LED_PIN existir]
+# A Pico tambem AVISA o PC (uma linha):
+#     BOTAO           -> apertaram o botao de falar (GP14 -> botao -> GND)
+#     TOQUE           -> encostaram no sensor de toque TTP223 (saida no GP15)
+# Sem nada ligado nesses pinos nao acontece nada (botao tem pull-up, toque tem pull-down).
 # Se nada chegar por TIMEOUT_MS, tudo volta devagar para HOME (seguranca).
 # Para testar sem o PC: com o Thonny conectado, digite no Shell, ex.:  OX=60  e Enter.
 
@@ -72,8 +76,10 @@ elif PLACA == "B":
         "F4": (5, 0, 180, 0, 8),  # polegar
     }
 
-LED_PIN = None        # anel de LED (NeoPixel/WS2812): coloque o GPIO aqui, ex. 15. None = sem LED
-NUM_LEDS = 12
+LED_PIN = 16          # anel de LED (NeoPixel/WS2812), fio DIN. Sem anel ligado nao faz mal. None = desliga
+NUM_LEDS = 12         # quantos LEDs o seu anel tem (8, 12, 16, 24...)
+BOTAO_PIN = 14        # botao de falar: um lado no GP14, o outro no GND. None = desliga
+TOQUE_PIN = 15        # sensor de toque TTP223: SIG no GP15, VCC no 3V3, GND no GND. None = desliga
 
 MIN_US, MAX_US = 500, 2400       # pulso do SG90 (0 .. 180 graus)
 TICK_MS = 20
@@ -85,6 +91,11 @@ _target = {}
 _enabled = True
 _leds = None
 _rainbow = -1
+_botao = None
+_toque = None
+_botao_antes = 1
+_toque_antes = 0
+_aviso_ms = 0
 
 
 def _write(name, deg):
@@ -98,7 +109,7 @@ def clamp(name, deg):
 
 
 def setup():
-    global _leds
+    global _leds, _botao, _toque
     for name, (gpio, lo, hi, home, spd) in SERVOS.items():
         p = PWM(Pin(gpio))
         p.freq(50)
@@ -110,6 +121,28 @@ def setup():
         import neopixel
         _leds = neopixel.NeoPixel(Pin(LED_PIN), NUM_LEDS)
         fill(0, 0, 0)
+    if BOTAO_PIN is not None:
+        _botao = Pin(BOTAO_PIN, Pin.IN, Pin.PULL_UP)
+    if TOQUE_PIN is not None:
+        _toque = Pin(TOQUE_PIN, Pin.IN, Pin.PULL_DOWN)
+
+
+def sensores():
+    """Avisa o PC quando apertam o botao ou encostam no sensor (so na borda, com 400 ms de folga)."""
+    global _botao_antes, _toque_antes, _aviso_ms
+    agora = time.ticks_ms()
+    if _botao is not None:
+        v = _botao.value()
+        if v == 0 and _botao_antes == 1 and time.ticks_diff(agora, _aviso_ms) > 400:
+            print("BOTAO")
+            _aviso_ms = agora
+        _botao_antes = v
+    if _toque is not None:
+        v = _toque.value()
+        if v == 1 and _toque_antes == 0 and time.ticks_diff(agora, _aviso_ms) > 400:
+            print("TOQUE")
+            _aviso_ms = agora
+        _toque_antes = v
 
 
 def fill(r, g, b):
@@ -238,6 +271,7 @@ def main():
             home()
         step()
         rainbow_step()
+        sensores()
         time.sleep_ms(TICK_MS)
 
 

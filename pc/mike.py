@@ -11,6 +11,8 @@
     python mike.py --legenda           janela com legenda grande (para o publico / projetor)
 
 Fale "Mike" e o comando, ex.: "Mike, que horas sao?". So "Mike" -> ele responde "Oi?" e espera.
+Com o botao de falar ligado na Pico: aperta o botao e fala, sem precisar dizer "Mike".
+Digitando (--teclado), /botao e /toque fingem o botao e o sensor de toque.
 Na janela da camera, q fecha tudo. No terminal, Ctrl+C.
 """
 import argparse
@@ -54,11 +56,41 @@ class Mike:
         self.ultima_interacao = time.time()   # ultimo comando de alguem (para ele se animar sozinho)
         self.conversa_ate = 0.0               # ate quando ouve SEM precisar falar "Mike" de novo
         self.acao = threading.Lock()          # so uma acao por vez (comando ou reacao sozinha)
+        self.botao_ate = 0.0                  # apertaram o botao: ouve sem "Mike" ate esse horario
+        self.pico.ao_evento = self._evento_pico
         self.comportamento = None
         if self.camera and not args.sem_reacoes:
             from comportamento import Comportamento
             self.comportamento = Comportamento(self)
             self.comportamento.start()
+
+    # ---------------------------------------------------------------- botao e sensor de toque
+    def _evento_pico(self, nome):
+        print(f"[mike] {nome.lower()}")
+        self.ultima_interacao = time.time()
+        if nome == "BOTAO":
+            self.botao_ate = time.time() + config.BOTAO_OUVE_SEGUNDOS
+            if self.dormindo:
+                self.dormindo = False
+                self.olho.dormindo = False
+            if self.comportamento:
+                self.comportamento.acordar()
+            self.olho.piscar(time.time())
+            self.pico.cor("azul")
+            if self.camera:
+                self.camera.ouviu, self.camera.falou = "", ""
+            threading.Thread(target=_bip, daemon=True).start()
+        elif nome == "TOQUE":
+            from comportamento import cocegas
+            if self.acao.acquire(blocking=False):      # ocupado? ignora o toque
+                def fazer():
+                    try:
+                        if self.comportamento:
+                            self.comportamento.acordar()
+                        cocegas(self)
+                    finally:
+                        self.acao.release()
+                threading.Thread(target=fazer, daemon=True).start()
 
     def _tem_alguem(self):
         return self.camera is None or self.camera.rosto_recortado(2.0) is not None
@@ -118,7 +150,13 @@ class Mike:
             frase = self.voz.ouvir()
             if not frase:
                 continue
+            if self.teclado and frase.strip().lower() in ("/botao", "/toque"):
+                self.pico.simular(frase.strip()[1:])
+                continue
             ativou, resto = tirar_ativacao(frase, config.PALAVRAS_DE_ATIVACAO)
+            if not ativou and time.time() < self.botao_ate:
+                ativou, resto = True, frase          # apertou o botao: nao precisa falar "Mike"
+            self.botao_ate = 0.0
             if self.teclado and not ativou:          # digitando, nao precisa escrever "Mike"
                 ativou, resto = True, frase
             if not ativou and time.time() < self.conversa_ate and self._tem_alguem():
@@ -145,6 +183,14 @@ class Mike:
         if self.camera:
             self.camera.parar()
         self.pico.fechar()
+
+
+def _bip():
+    try:
+        import winsound
+        winsound.Beep(880, 120)
+    except Exception:
+        pass
 
 
 def main():

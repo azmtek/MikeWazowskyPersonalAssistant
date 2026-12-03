@@ -48,7 +48,7 @@ class Voz:
             self.sr = sr
             self.rec = sr.Recognizer()
             self.rec.dynamic_energy_threshold = True
-            self.mic = sr.Microphone()
+            self.mic = sr.Microphone(device_index=_achar_microfone(sr, config.MICROFONE))
             print("Ajustando ao barulho do ambiente, fique em silencio 1 segundo...")
             with self.mic as fonte:
                 self.rec.adjust_for_ambient_noise(fonte, duration=1)
@@ -186,3 +186,19 @@ class Voz:
         from comandos import normalizar
         r = normalizar(self.perguntar(pergunta))
         return any(p in r.split() for p in ("sim", "pode", "claro", "quero", "isso", "manda", "bora", "s"))
+
+
+def _achar_microfone(sr, parte_do_nome):
+    """Escolhe o microfone pelo nome (config.MICROFONE, ex. "USB"). None = o padrao do Windows."""
+    if not parte_do_nome:
+        return None
+    try:
+        nomes = sr.Microphone.list_microphone_names()
+    except Exception:
+        return None
+    for i, n in enumerate(nomes):
+        if parte_do_nome.lower() in (n or "").lower():
+            print(f"[voz] usando o microfone {i}: {n}")
+            return i
+    print(f"[voz] nao achei microfone com '{parte_do_nome}'. Tem: " + " | ".join(dict.fromkeys(nomes)))
+    return None

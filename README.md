@@ -78,7 +78,12 @@ Fale **"Mike"** e depois o pedido. Se falar só "Mike", ele responde "Oi?" e esp
 | quanto é 12 vezes 7 | contas (mais, menos, vezes, dividido, elevado) |
 | conta uma piada / minha sorte | piada / frase do dia |
 | anota na agenda comprar pilha / lê a agenda / limpa a agenda | agenda (`pc/dados/agenda.txt`) |
-| como está o clima em Santos | clima (precisa da chave no `.env` e de internet) |
+| como está o clima em Santos | clima (internet; usa a chave do `.env` se tiver, senão o Open-Meteo grátis) |
+| o que é um buraco negro / quem foi Santos Dumont | resumo da Wikipédia |
+| quanto tá o dólar | dólar e euro (AwesomeAPI) |
+| o que aconteceu hoje na história | um fato legal deste dia (Wikipédia) |
+| onde está a estação espacial | onde a ISS está agora |
+| como se diz bom dia em inglês | tradução (pela IA local) |
 | pesquisa robôs fofos / fórmula 1 | abre o Google |
 | manda um e-mail | e-mail por voz; você digita o destinatário e ele confirma antes de enviar |
 | lê esse texto | lê pela câmera (precisa do `requirements-extra.txt`) |
@@ -132,6 +137,19 @@ Enquanto fala, o Mike levanta o braço do microfone.
   `RECONHECIMENTO = "vosk"` no `config.py`. Para falar offline, use `FALA = "pyttsx3"`.
 * **Anel de LED (se sobrar espaço):** coloque o pino em `LED_PIN` no `firmware/main.py`.
   O PC já manda as cores (verde = ouvindo, amarelo = pensando, azul = falando, vermelho = erro).
+
+## Botão de falar, sensor de toque e anel de LED (opcional)
+
+O firmware já vem pronto para três peças extras. Sem elas ligadas, nada muda.
+
+| Peça | Ligação na Pico | O que faz |
+|---|---|---|
+| Botão (arcade ou de pressão) | GP14 e GND | aperta e fala, sem precisar dizer "Mike" (bom com barulho) |
+| Sensor de toque TTP223 | SIG→GP15, VCC→3V3, GND→GND | encostou na cabeça, o Mike ri de cócegas |
+| Anel WS2812 (NeoPixel) | DIN→GP16, 5V→VBUS, GND→GND | cores e arco-íris (mude `NUM_LEDS` no `firmware/main.py`) |
+
+Depois de ligar, grave o firmware de novo (`python configurar_pico.py UNICA`, ou A/B). Para testar sem a peça,
+rode `--teclado` e digite `/botao` ou `/toque`.
 
 ## Duas Picos
 

@@ -26,6 +26,9 @@ DICAS = [
     "quantas pessoas tem aqui?",
     "copia meus dedos",
     "me imita",
+    "o que é um buraco negro?",
+    "onde está a estação espacial?",
+    "como se diz obrigado em inglês?",
     "qualquer pergunta!",
 ]
 ESTADOS = {"ouvindo": ("Ouvindo...", (90, 220, 90)), "pensando": ("Pensando...", (240, 200, 60)),
