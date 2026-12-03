@@ -56,6 +56,16 @@ REAGIR_AO_SORRISO = True        # voce sorri -> ele pisca e comenta
 SORRISO_INTERVALO = 45          # s entre um comentario de sorriso e outro
 COCHILAR_APOS = 90              # s sem ver ninguem -> cochila (0 = nunca)
 
+# ---------------------------------------------------------------- dia da apresentacao (sem baba)
+MODO_EVENTO = True              # "Mike, tchau" so se despede (nao fecha o programa). Fechar: q na janela ou Ctrl+C
+CONVERSA_CONTINUA_SEGUNDOS = 8  # depois de conversar, ouve a proxima frase sem precisar falar "Mike" (0 = desliga)
+CONVIDAR_VISITANTES = True      # alguem novo chega -> ele chama para brincar
+ANIMAR_SE_PARADO = 120          # s com gente na frente e ninguem pedindo nada -> ele puxa assunto (0 = nunca)
+ESQUECER_CONVERSA_APOS = 45     # s sem ninguem na frente -> esquece a conversa (o proximo visitante e outra pessoa)
+ACORDAR_SOZINHO_APOS = 180      # s dormindo ("Mike, dorme") com gente na frente -> acorda sozinho (0 = nunca)
+LEGENDA_GRANDE = False          # janela com legenda grande (ou rode com --legenda)
+PASTA_FOTOS = os.path.join(PASTA_DADOS, "fotos")
+
 # ---------------------------------------------------------------- apresentacao ("Mike, se apresenta")
 # Nomes da equipe que o Mike fala no fim da apresentacao, ex.: ["Maria", "Joao", "Ana"]
 EQUIPE = []

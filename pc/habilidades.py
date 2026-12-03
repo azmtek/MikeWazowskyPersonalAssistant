@@ -41,11 +41,17 @@ def ajuda(m, t):
     m.voz.falar("Fala Mike e depois o que você quer. Por exemplo: que horas são, quanto é 7 vezes 8, "
                 "conta uma piada, minha sorte, anota na agenda, lê a agenda, como está o clima, "
                 "pesquisa alguma coisa, le esse texto, jogo da velha, pedra papel e tesoura, me imita, "
-                "copia meus dedos, mostra três dedos, quantos dedos, se apresenta, aprende meu rosto, "
+                "copia meus dedos, mostra três dedos, quantos dedos, se apresenta, tira uma foto, duelo de olhar, "
+                "adivinha o número, Mike mandou, me avisa em 5 minutos, quantas pessoas, aprende meu rosto, "
                 "quem sou eu, dorme, ou qualquer pergunta que eu respondo com a minha inteligência.")
 
 
 def tchau(m, t):
+    if config.MODO_EVENTO and "programa" not in t:
+        acenar(m, t, falar=False)
+        m.voz.falar(random.choice(["Tchau! Volta depois!", "Até mais! Foi um prazer.", "Tchau tchau! Conta pros amigos de mim."]))
+        m.ia.esquecer()
+        return
     m.voz.falar(random.choice(["Tchau! Até a próxima.", "Fui! Não esquece de mim.", "Desligando o charme. Tchau!"]))
     m.rodando = False
 
@@ -549,6 +555,221 @@ def apresentacao(m, t):
     m.pico.mover(**BRACO_DESCANSO, MIC=config.MIC_BAIXO)
 
 
+# ====================================================================== selfie por e-mail
+def _enviar_email(para, assunto, texto, anexo=None):
+    """Manda pelo Gmail do .env. Devolve (True, "") ou (False, motivo)."""
+    import mimetypes
+    import smtplib
+    import ssl
+    from email.message import EmailMessage
+    usuario, senha = os.environ.get("EMAIL_USUARIO"), os.environ.get("EMAIL_SENHA")
+    if not usuario or not senha:
+        return False, "sem EMAIL_USUARIO/EMAIL_SENHA no .env"
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = usuario, para, assunto
+    msg.set_content(texto)
+    if anexo:
+        tipo = (mimetypes.guess_type(anexo)[0] or "application/octet-stream").split("/")
+        with open(anexo, "rb") as f:
+            msg.add_attachment(f.read(), maintype=tipo[0], subtype=tipo[1], filename=os.path.basename(anexo))
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=20) as s:
+            s.login(usuario, senha)
+            s.send_message(msg)
+        return True, ""
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
+
+
+def _moldura(img_bgr):
+    """Foto espelhada (como selfie) com borda verde e 'Eu e o Mike!' embaixo."""
+    import cv2
+    from PIL import Image, ImageDraw
+    import legenda
+    img = Image.fromarray(cv2.cvtColor(cv2.flip(img_bgr, 1), cv2.COLOR_BGR2RGB))
+    b, faixa = 24, 90
+    w, h = img.size
+    nova = Image.new("RGB", (w + 2 * b, h + 2 * b + faixa), legenda.VERDE)
+    nova.paste(img, (b, b))
+    d = ImageDraw.Draw(nova)
+    d.text((b + 10, h + b + 12), "Eu e o Mike!", font=legenda._fonte(48, True), fill=(255, 255, 255))
+    d.text((w - 170, h + b + 30), datetime.now().strftime("%d/%m/%Y"), font=legenda._fonte(30), fill=(255, 255, 255))
+    return nova
+
+
+def _pedir_email(foto, segundos=90):
+    """Janela com a foto e um campo para digitar o e-mail. Devolve o e-mail ou None."""
+    import tkinter as tk
+    from PIL import Image, ImageTk
+    root = tk.Tk()
+    root.title("Foto com o Mike")
+    root.attributes("-topmost", True)
+    img = Image.open(foto)
+    img.thumbnail((640, 520))
+    ph = ImageTk.PhotoImage(img, master=root)
+    tk.Label(root, image=ph).pack(padx=10, pady=10)
+    tk.Label(root, text="Quer a foto? Digite seu e-mail e aperte Enter:", font=("Segoe UI", 16)).pack()
+    var = tk.StringVar()
+    campo = tk.Entry(root, textvariable=var, font=("Segoe UI", 20), width=30)
+    campo.pack(padx=10, pady=8)
+    res = {"email": None}
+
+    def enviar(*_):
+        res["email"] = var.get().strip()
+        root.destroy()
+
+    botoes = tk.Frame(root)
+    botoes.pack(pady=8)
+    tk.Button(botoes, text="Enviar", font=("Segoe UI", 14), command=enviar).pack(side="left", padx=8)
+    tk.Button(botoes, text="Não, obrigado", font=("Segoe UI", 14), command=root.destroy).pack(side="left", padx=8)
+    root.bind("<Return>", enviar)
+    root.bind("<Escape>", lambda *_: root.destroy())
+    root.after(segundos * 1000, root.destroy)
+    root.after(200, campo.focus_force)
+    root.mainloop()
+    return res["email"]
+
+
+def selfie(m, t):
+    import re
+    if not m.camera:
+        m.voz.falar("Estou sem câmera agora.")
+        return
+    os.makedirs(config.PASTA_FOTOS, exist_ok=True)
+    m.voz.falar("Foto! Chega pertinho e faz pose.")
+    m.olho.olhar(time.time(), 0.5, 0.5, 4)
+    for n in ("Três", "dois", "um"):
+        m.voz.falar(n, levantar_mic=False)
+    m.pico.cor("branco")
+    img = m.camera.quadro()
+    m.olho.piscar(time.time())
+    if img is None:
+        m.voz.falar("Ops, a câmera não tirou a foto.")
+        return
+    foto = os.path.join(config.PASTA_FOTOS, datetime.now().strftime("foto_%Y%m%d_%H%M%S.jpg"))
+    _moldura(img).save(foto, quality=92)
+    print("[foto] salva em", foto)
+    m.voz.falar("Ficou ótima! Se quiser receber, digita o seu e-mail no computador.", levantar_mic=False)
+    email = _pedir_email(foto)
+    if not email:
+        m.voz.falar("Tudo bem, a foto fica guardada comigo.")
+        return
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        m.voz.falar("Esse e-mail parece errado. Tenta de novo com: Mike, tira uma foto.")
+        return
+    m.pico.cor("amarelo")
+    m.voz.falar("Enviando...", levantar_mic=False)
+    ok, erro = _enviar_email(email, "Sua foto com o Mike!",
+                             "Oi! Aqui está a sua foto com o Mike.\nObrigado por visitar a gente!\n\n-- Mike", foto)
+    if ok:
+        m.pico.arcoiris()
+        m.voz.falar("Pronto, mandei! Olha a sua caixa de entrada, e o spam também.")
+    else:
+        print("[email] erro:", erro)
+        m.pico.cor("vermelho")
+        m.voz.falar("Meu correio está com problema agora, mas a foto ficou guardada aqui.")
+
+
+# ====================================================================== pessoas e tempo
+def quantas_pessoas(m, t):
+    if not m.camera:
+        m.voz.falar("Estou sem câmera agora.")
+        return
+    n, fim = 0, time.time() + 1.5
+    m.olho.olhar(time.time(), 0.5, 0.45, 1.5)
+    while time.time() < fim:
+        n = max(n, m.camera.pessoas())
+        time.sleep(0.1)
+    if n == 0:
+        m.voz.falar("Não estou vendo ninguém. Vocês são fantasmas?")
+    elif n == 1:
+        m.voz.falar("Só tem você aqui. Mas tudo bem, você vale por dez.")
+    else:
+        m.voz.falar(f"Estou vendo {n} pessoas! " + ("Uma plateia! Que chique." if n >= 4 else "Oi, galera!"))
+
+
+def _fim_lembrete(m, item):
+    if item not in m.lembretes:
+        return                                    # foi cancelado
+    m.lembretes.remove(item)
+    with m.acao:
+        m.pico.arcoiris()
+        m.olho.piscar(time.time(), 3)
+        m.voz.falar(f"Ei! {item['texto']}" if item["texto"] else f"Ei! Passou o tempo: {item['falado']}!")
+
+
+def _falar_tempo(seg):
+    seg = int(round(seg))
+    h, r = divmod(seg, 3600)
+    mi, s = divmod(r, 60)
+    partes = []
+    if h:
+        partes.append(f"{h} {'hora' if h == 1 else 'horas'}")
+    if mi:
+        partes.append(f"{mi} {'minuto' if mi == 1 else 'minutos'}")
+    if s and not h:
+        partes.append(f"{s} {'segundo' if s == 1 else 'segundos'}")
+    return " e ".join(partes) or "0 segundos"
+
+
+def lembrete(m, t):
+    import threading
+    from comandos import tempo_em_segundos
+    seg = tempo_em_segundos(t)
+    if not seg:
+        seg = tempo_em_segundos(m.voz.perguntar("Daqui a quanto tempo? Fala tipo: 5 minutos."))
+    if not seg:
+        m.voz.falar("Não entendi o tempo. Fala tipo: Mike, me avisa em 5 minutos.")
+        return
+    o_que = depois_de(t, ["me lembra de", "me lembre de", "lembra de", "lembre de", "me avisa para", "me avisa de"])
+    for corte in (" em ", " daqui a ", " daqui "):
+        if corte in f" {o_que} ":
+            o_que = f" {o_que} ".split(corte)[0].strip()
+    item = {"fim": time.time() + seg, "texto": o_que, "falado": _falar_tempo(seg)}
+    if not hasattr(m, "lembretes"):
+        m.lembretes = []
+    m.lembretes.append(item)
+    tm = threading.Timer(seg, _fim_lembrete, args=(m, item))
+    tm.daemon = True
+    tm.start()
+    m.voz.falar(f"Combinado! Daqui a {item['falado']} eu te aviso" + (f" de {o_que}." if o_que else "."))
+
+
+def quanto_falta(m, t):
+    itens = sorted(getattr(m, "lembretes", []), key=lambda i: i["fim"])
+    if not itens:
+        m.voz.falar("Não tem nenhum cronômetro ligado.")
+        return
+    m.voz.falar(f"Faltam {_falar_tempo(itens[0]['fim'] - time.time())}.")
+
+
+def cancelar_lembretes(m, t):
+    n = len(getattr(m, "lembretes", []))
+    m.lembretes = []
+    m.voz.falar("Cancelei." if n else "Não tinha nenhum cronômetro.")
+
+
+# ====================================================================== jogos
+def duelo(m, t):
+    import jogos
+    jogos.duelo_de_olhar(m, t)
+
+
+def adivinha(m, t):
+    import jogos
+    jogos.adivinha_numero(m, t)
+
+
+def mandou(m, t):
+    import jogos
+    jogos.mike_mandou(m, t)
+
+
+def jogos_lista(m, t):
+    m.voz.falar("Eu sei jogar pedra, papel e tesoura, duelo de olhar, adivinha o número, Mike mandou "
+                "e jogo da velha. Fala Mike e o nome do jogo!")
+
+
 # ====================================================================== IA
 def conversar(m, t):
     from ia import IAIndisponivel
@@ -575,7 +796,8 @@ def esquecer_conversa(m, t):
 
 # ====================================================================== tabela de comandos
 COMANDOS = [
-    Comando("tchau", tchau, ["desligar", "desliga", "ate mais", "tchau mike"], exatos=["tchau", "adeus", "sair"]),
+    Comando("tchau", tchau, ["desligar", "desliga", "ate mais", "tchau mike", "tchau programa", "desliga o programa",
+                                  "fecha o programa", "fechar programa"], exatos=["tchau", "adeus", "sair"]),
     Comando("parar", parar, ["para de imitar", "chega de imitar", "pode parar", "parar de imitar"],
             exatos=["para", "parar", "chega", "pare"]),
     Comando("imitar", imitar, ["me imita", "imita", "imitar", "me copia", "copia meu braco", "modo imitacao"]),
@@ -616,5 +838,20 @@ COMANDOS = [
                                            "imita a minha mao", "copia minha mao", "imita meus dedos"]),
     Comando("quantos dedos", quantos_dedos, ["quantos dedos", "conta meus dedos", "quantos dedos eu tenho"]),
     Comando("mostrar numero", mostrar_numero, ["dedos", "conta nos dedos", "mostra nos dedos", "conta ate"]),
+    Comando("selfie", selfie, ["tira uma foto", "tirar uma foto", "tira foto", "selfie", "foto comigo", "uma foto"]),
+    Comando("quantas pessoas", quantas_pessoas, ["quantas pessoas", "quanta gente", "quantos somos",
+                                                 "quantas pessoas tem aqui", "quantos estao aqui"]),
+    Comando("lembrete", lembrete, ["me avisa em", "me avisa daqui", "me lembra de", "me lembre de", "cronometro",
+                                   "timer", "temporizador", "me avisa"]),
+    Comando("quanto falta", quanto_falta, ["quanto tempo falta", "quanto falta", "tempo restante"]),
+    Comando("cancelar lembrete", cancelar_lembretes, ["cancela o cronometro", "cancela o lembrete", "cancela o timer",
+                                                       "para o cronometro", "cancelar cronometro"]),
+    Comando("duelo de olhar", duelo, ["duelo de olhar", "quem pisca primeiro", "duelo", "concurso de olhar",
+                                      "jogo do olhar", "nao pisca"]),
+    Comando("adivinha o numero", adivinha, ["adivinha o numero", "adivinhar o numero", "adivinha um numero",
+                                            "pensa num numero", "jogo do numero"]),
+    Comando("mike mandou", mandou, ["mike mandou", "maike mandou", "seu mestre mandou", "o mestre mandou",
+                                    "simon diz", "mandou"]),
+    Comando("jogos", jogos_lista, ["que jogos", "quais jogos", "vamos brincar", "brincar", "jogos"]),
     Comando("esquecer", esquecer_conversa, ["esquece a conversa", "esquece tudo", "nova conversa"]),
 ]

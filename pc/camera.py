@@ -5,8 +5,11 @@ Modos:
     "imitar"  -> MediaPipe le seu braco e seus dedos e o braco do Mike copia (o olho continua seguindo)
     "mao"     -> so le a sua mao (pedra/papel/tesoura, contar dedos); o olho segue a mao
     "dedos"   -> le a sua mao e os dedos do Mike copiam os seus
+    "corpo"   -> le a pose do seu corpo (jogo "Mike mandou"): camera.pose()
 
-No modo "olhos" tambem ve se voce esta sorrindo (camera.sorrindo()).
+No modo "olhos" tambem le a sua expressao: sorriso (camera.sorrindo()), piscadinha
+(camera.piscou_t), susto (camera.surpreso()) e olhos fechados (camera.olhos_fechados).
+Quantas pessoas: camera.pessoas(). Com config.LEGENDA_GRANDE abre uma janela com legenda grande.
 A mao mais recente: camera.mao() -> {dedo: curl 0..1} ou None.
 
 Outras partes do programa podem pegar a imagem mais recente com camera.quadro()
@@ -32,7 +35,7 @@ MODELOS = {
               "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task"),
 }
 SORRISO_LIMITE = 0.5           # 0..1: o quanto a boca precisa sorrir
-SORRISO_A_CADA = 0.2           # s entre uma checagem de sorriso e outra (economiza o PC)
+EXPRESSAO_A_CADA = 0.1         # s entre uma leitura da expressao e outra (economiza o PC)
 BRACO_DESCANSO = {"S1": 90, "S2": 10, "S3": 90, "F1": 0, "F2": 0, "F3": 0, "F4": 0}
 ENVIOS_POR_SEGUNDO = 20
 
@@ -77,6 +80,17 @@ class Camera(threading.Thread):
         self._sorriso_checado = 0.0
         self._sorriso_desde = None
         self.nota_sorriso = 0.0
+        self.rapido = False            # True = le a expressao em todo quadro (duelo de olhar)
+        self.expr = {}                 # ultimas notas da expressao (0..1)
+        self.expr_t = 0.0
+        self.piscou_t = 0.0            # quando foi a ultima piscadinha (um olho so)
+        self._um_olho = False
+        self.olhos_fechados = False    # os dois olhos fechados agora
+        self._surpresa_desde = None
+        self._num_rostos, self._num_t = 0, 0.0
+        self._pose_det, self._pose, self._pose_t = None, None, 0.0
+        self.voz = None                # o mike.py liga isto: para mostrar "ouvindo/falando" na legenda
+        self.ouviu, self.falou = "", ""
 
     # ---------------------------------------------------------------- para os outros modulos
     def quadro(self):
@@ -96,6 +110,21 @@ class Camera(threading.Thread):
             if self._mao is None or time.time() - self._mao_t > idade_max:
                 return None
             return dict(self._mao)
+
+    def pessoas(self, idade_max=0.6):
+        """Quantos rostos a camera esta vendo agora."""
+        return self._num_rostos if time.time() - self._num_t <= idade_max else 0
+
+    def surpreso(self, segundos=0.4):
+        d = self._surpresa_desde
+        return d is not None and time.time() - d >= segundos
+
+    def pose(self, idade_max=0.5):
+        """Pontos do corpo (33 x [x, y], 0..1 na imagem) no modo "corpo", ou None."""
+        with self._trava:
+            if self._pose is None or time.time() - self._pose_t > idade_max:
+                return None
+            return self._pose.copy()
 
     def sorrindo(self, segundos=0.6):
         """True se a pessoa esta sorrindo ha pelo menos `segundos`."""
@@ -136,12 +165,15 @@ class Camera(threading.Thread):
                     alvo_olho, linhas = self._imitar(img, self._relogio(agora, t0))
                 elif self.modo in ("mao", "dedos"):
                     alvo_olho, linhas = self._ler_mao(img, self._relogio(agora, t0))
+                elif self.modo == "corpo":
+                    alvo_olho, linhas = self._ler_corpo(img, self._relogio(agora, t0))
                 else:
                     alvo_olho, caixas = self._achar_rosto(img)
                     if caixas:
                         linhas = self._ver_sorriso(img, agora)
                     else:
-                        self._sorriso_desde = None
+                        self._sorriso_desde = self._surpresa_desde = None
+                        self.olhos_fechados = False
             except Exception as e:                       # MediaPipe falhou: volta para o modo simples
                 print("[camera] erro no modo", self.modo, ":", e)
                 self.modo = "olhos"
@@ -166,6 +198,7 @@ class Camera(threading.Thread):
         cinza = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         peq = cv2.resize(cinza, None, fx=0.5, fy=0.5)
         rostos = self._detector.detectMultiScale(peq, scaleFactor=1.15, minNeighbors=5, minSize=(40, 40))
+        self._num_rostos, self._num_t = len(rostos), time.time()
         if len(rostos) == 0:
             return None, []
         caixas = [(int(x * 2), int(y * 2), int(w * 2), int(h * 2)) for x, y, w, h in rostos]
@@ -243,7 +276,7 @@ class Camera(threading.Thread):
 
     # ---------------------------------------------------------------- sorriso
     def _ver_sorriso(self, img, agora):
-        if self._rosto_det is False or agora - self._sorriso_checado < SORRISO_A_CADA:
+        if self._rosto_det is False or (not self.rapido and agora - self._sorriso_checado < EXPRESSAO_A_CADA):
             return [f"sorriso: {self.nota_sorriso:.2f}"] if self._rosto_det else []
         self._sorriso_checado = agora
         import mediapipe as mp
@@ -261,16 +294,55 @@ class Camera(threading.Thread):
         rgb = cv2.cvtColor(peq, cv2.COLOR_BGR2RGB)
         r = self._rosto_det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
         nota = 0.0
+        b = {}
         if r.face_blendshapes:
             b = {c.category_name: c.score for c in r.face_blendshapes[0]}
             nota = (b.get("mouthSmileLeft", 0) + b.get("mouthSmileRight", 0)) / 2
         self.nota_sorriso = nota
+        self.expr, self.expr_t = b, agora
+        self._ler_olhos_e_susto(b, agora)
         if nota >= SORRISO_LIMITE:
             if self._sorriso_desde is None:
                 self._sorriso_desde = agora
         else:
             self._sorriso_desde = None
         return [f"sorriso: {nota:.2f}"]
+
+    def _ler_olhos_e_susto(self, b, agora):
+        if not b:
+            self.olhos_fechados = False
+            self._surpresa_desde = None
+            return
+        e, d = b.get("eyeBlinkLeft", 0), b.get("eyeBlinkRight", 0)
+        self.olhos_fechados = e > 0.5 and d > 0.5
+        um_olho = max(e, d) > 0.5 and abs(e - d) > 0.35          # um fechado e o outro aberto
+        if um_olho and not self._um_olho:
+            self.piscou_t = agora
+        self._um_olho = um_olho
+        susto = (b.get("jawOpen", 0) > 0.45 and
+                 (b.get("eyeWideLeft", 0) + b.get("eyeWideRight", 0)) / 2 + b.get("browInnerUp", 0) > 0.5)
+        if susto:
+            if self._surpresa_desde is None:
+                self._surpresa_desde = agora
+        else:
+            self._surpresa_desde = None
+
+    # ---------------------------------------------------------------- corpo (jogo Mike mandou)
+    def _ler_corpo(self, img, ms):
+        import mediapipe as mp
+        if self._pose_det is None:
+            from mediapipe.tasks.python import BaseOptions, vision
+            self._pose_det = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
+                base_options=BaseOptions(model_asset_path=caminho_modelo("pose")),
+                running_mode=vision.RunningMode.VIDEO, num_poses=1))
+        rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        pr = self._pose_det.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ms)
+        if not pr.pose_landmarks:
+            return None, ["fica de frente para a camera, de corpo inteiro"]
+        pts = np.array([[p.x, p.y] for p in pr.pose_landmarks[0]])
+        with self._trava:
+            self._pose, self._pose_t = pts, time.time()
+        return (pts[0][0], pts[0][1]), ["corpo detectado"]
 
     # ---------------------------------------------------------------- janela
     def _desenhar(self, img, caixas, linhas, angulos):
@@ -288,5 +360,9 @@ class Camera(threading.Thread):
             cv2.putText(vista, t, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 0), 1)
             y += 24
         cv2.imshow("Mike (q = sair)", vista)
+        if config.LEGENDA_GRANDE:
+            import legenda
+            cv2.imshow(legenda.JANELA, legenda.desenhar(self))
+            legenda.tela_cheia_uma_vez()
         if (cv2.waitKey(1) & 0xFF) == ord("q"):
             self.pediu_sair = True

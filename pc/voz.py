@@ -40,6 +40,8 @@ class Voz:
         self._vosk = None
         self._mixer = None
         self._tts_offline = None
+        self.estado = ""                    # ouvindo / pensando / falando (para a legenda)
+        self._falas = 0                     # conta as falas: se falou enquanto ouvia, o audio e descartado
         self._trava_fala = threading.RLock()     # duas falas ao mesmo tempo: uma espera a outra
         if not teclado:
             import speech_recognition as sr
@@ -55,11 +57,13 @@ class Voz:
     def ouvir(self, segundos=config.SEGUNDOS_ESPERANDO_FALA, limite=10):
         """Devolve o que foi dito ('' se nada)."""
         self.pico.cor("verde")
+        self.estado = "ouvindo"
+        falas_antes = self._falas
         if self.teclado:
             try:
                 texto = input("voce> ").strip()
             except EOFError:
-                texto = "tchau"
+                texto = "tchau programa"      # fim da entrada: fecha de verdade
             self.legenda("voce: " + texto)
             return texto
         sr = self.sr
@@ -68,7 +72,10 @@ class Voz:
                 audio = self.rec.listen(fonte, timeout=segundos, phrase_time_limit=limite)
         except sr.WaitTimeoutError:
             return ""
+        if self._falas != falas_antes or self.estado == "falando":
+            return ""                   # o Mike falou sozinho enquanto ouvia: o audio e a voz dele
         self.pico.cor("amarelo")
+        self.estado = "pensando"
         texto = ""
         try:
             if config.RECONHECIMENTO == "vosk":
@@ -105,7 +112,13 @@ class Voz:
         if not texto:
             return
         with self._trava_fala:
-            self._falar(texto, levantar_mic)
+            self._falas += 1
+            anterior, self.estado = self.estado, "falando"
+            try:
+                self._falar(texto, levantar_mic)
+            finally:
+                self._falas += 1
+                self.estado = anterior if anterior != "falando" else ""
 
     def _falar(self, texto, levantar_mic):
         print("mike:", texto)

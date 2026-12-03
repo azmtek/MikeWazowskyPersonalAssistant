@@ -45,3 +45,24 @@ def test_curl_de_mao_reta_e_fechada():
     for i in range(21):
         reta[i] = [0, -0.01 * i, 0]          # tudo numa linha: dedos esticados
     assert g.contar_dedos(pm.finger_curls(reta)) >= 4
+
+
+def test_jogos_numero_e_poses():
+    import numpy as np
+    import jogos
+    assert jogos.numero_do_texto("acho que 17") == 17
+    assert jogos.numero_do_texto("vinte e cinco") == 25
+    assert jogos.numero_do_texto("sei la") is None
+    pts = np.full((33, 2), 0.5)
+    pts[jogos.OMBRO_E] = [0.6, 0.4]
+    pts[jogos.OMBRO_D] = [0.4, 0.4]
+    pts[jogos.PULSO_E] = [0.65, 0.7]
+    pts[jogos.PULSO_D] = [0.35, 0.7]
+    assert jogos.pose_ok("baixo", pts)
+    pts[jogos.PULSO_D] = [0.35, 0.2]
+    assert jogos.pose_ok("direita", pts) and not jogos.pose_ok("duas", pts)
+    pts[jogos.PULSO_E] = [0.65, 0.2]
+    assert jogos.pose_ok("duas", pts)
+    pts[jogos.PULSO_E] = [0.85, 0.4]
+    pts[jogos.PULSO_D] = [0.15, 0.4]
+    assert jogos.pose_ok("abrir", pts)

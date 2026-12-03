@@ -8,6 +8,7 @@
     python mike.py --braco esquerdo    o Mike copia o seu braco esquerdo (padrao: direito)
     python mike.py --porta COM5        se ele nao achar o Pico sozinho (duas Picos: --porta COM5,COM7)
     python mike.py --sem-reacoes       sem acenar/sorrir/cochilar sozinho
+    python mike.py --legenda           janela com legenda grande (para o publico / projetor)
 
 Fale "Mike" e o comando, ex.: "Mike, que horas sao?". So "Mike" -> ele responde "Oi?" e espera.
 Na janela da camera, q fecha tudo. No terminal, Ctrl+C.
@@ -45,9 +46,13 @@ class Mike:
             self._olho_sem_camera()
         from voz import Voz
         self.voz = Voz(self.pico, teclado=args.teclado, ao_mudar_legenda=self._legenda)
+        if self.camera:
+            self.camera.voz = self.voz
         self.ia = IA()
         self.ia.aquecer()
         self.teclado = args.teclado
+        self.ultima_interacao = time.time()   # ultimo comando de alguem (para ele se animar sozinho)
+        self.conversa_ate = 0.0               # ate quando ouve SEM precisar falar "Mike" de novo
         self.acao = threading.Lock()          # so uma acao por vez (comando ou reacao sozinha)
         self.comportamento = None
         if self.camera and not args.sem_reacoes:
@@ -55,9 +60,16 @@ class Mike:
             self.comportamento = Comportamento(self)
             self.comportamento.start()
 
+    def _tem_alguem(self):
+        return self.camera is None or self.camera.rosto_recortado(2.0) is not None
+
     def _legenda(self, texto):
         if self.camera:
             self.camera.legenda = texto
+            if texto.startswith("voce: "):
+                self.camera.ouviu, self.camera.falou = texto[6:], ""
+            elif texto.startswith("mike: "):
+                self.camera.falou = texto[6:]
 
     def _olho_sem_camera(self):
         # sem camera o olho continua vivo: passeia e pisca
@@ -79,6 +91,7 @@ class Mike:
         else:
             funcao, nome = cmd.funcao, cmd.nome
         print(f"[comando] {nome}")
+        self.ultima_interacao = time.time()
         with self.acao:
             if self.comportamento:
                 self.comportamento.acordar()
@@ -88,6 +101,9 @@ class Mike:
                 traceback.print_exc()
                 self.pico.cor("vermelho")
                 self.voz.falar("Ih, deu um erro aqui dentro. Olha o terminal.")
+        self.ultima_interacao = time.time()
+        if config.CONVERSA_CONTINUA_SEGUNDOS and nome in ("IA", "oi", "quem e voce", "piada"):
+            self.conversa_ate = time.time() + config.CONVERSA_CONTINUA_SEGUNDOS
 
     # ---------------------------------------------------------------- laco principal
     def rodar(self):
@@ -105,6 +121,8 @@ class Mike:
             ativou, resto = tirar_ativacao(frase, config.PALAVRAS_DE_ATIVACAO)
             if self.teclado and not ativou:          # digitando, nao precisa escrever "Mike"
                 ativou, resto = True, frase
+            if not ativou and time.time() < self.conversa_ate and self._tem_alguem():
+                ativou, resto = True, frase          # continuando a conversa: nao precisa repetir "Mike"
             if not ativou:
                 continue
             if self.dormindo:
@@ -139,9 +157,12 @@ def main():
     ap.add_argument("--imitar", action="store_true")
     ap.add_argument("--braco", choices=["direito", "esquerdo"], default="direito")
     ap.add_argument("--debug", action="store_true", help="mostra tudo o que vai para o Pico")
+    ap.add_argument("--legenda", action="store_true", help="janela com legenda grande para o publico")
     ap.add_argument("--sem-reacoes", action="store_true",
                     help="sem acenar/sorriso/cochilo sozinho (so responde quando chamam)")
     args = ap.parse_args()
+    if args.legenda:
+        config.LEGENDA_GRANDE = True
 
     try:
         mike = Mike(args)

@@ -93,6 +93,13 @@ Fale **"Mike"** e depois o pedido. Se falar só "Mike", ele responde "Oi?" e esp
 | mostra 3 dedos / conta nos dedos | mostra o número com a mão (até 4) |
 | quantos dedos | conta os dedos que você mostra para a câmera |
 | se apresenta | apresentação para o público (nomes da equipe em `EQUIPE` no `config.py`) |
+| tira uma foto | selfie com moldura; a pessoa digita o e-mail e recebe a foto (precisa do Gmail no `.env`) |
+| duelo de olhar | quem piscar primeiro perde (guarda o recorde do dia) |
+| adivinha o número | ele pensa de 1 a 50 e fala "mais alto / mais baixo" |
+| Mike mandou | só vale o que o Mike mandou (a câmera vê os seus braços) |
+| quantas pessoas tem aqui | conta os rostos na câmera |
+| me avisa em 5 minutos / quanto falta / cancela o cronômetro | cronômetro e lembrete |
+| que jogos você tem | lista os jogos |
 | **qualquer outra coisa** | a IA local responde como o Mike |
 
 Sempre: o olho segue o seu rosto, pisca sozinho e olha em volta quando não vê ninguém.
@@ -100,6 +107,18 @@ Sozinho, sem ninguém pedir: **acena e fala oi** para quem ele já aprendeu o ro
 e **cochila** se ninguém aparecer por 90 s (acorda quando alguém chega). Liga/desliga no `config.py`
 ou rode com `--sem-reacoes`.
 Enquanto fala, o Mike levanta o braço do microfone.
+
+## Dia da apresentação (sem babá)
+
+* Dois cliques em **Mike (apresentacao)** na área de trabalho: abre com a **legenda grande** em tela cheia
+  (arraste para o projetor). Se o programa cair, ele **reinicia sozinho**.
+* `MODO_EVENTO = True` no `config.py`: "Mike, tchau" só se despede, não fecha. Para fechar: `q` na janela da câmera.
+* Depois de conversar, ele ouve a próxima frase **sem precisar falar "Mike"** de novo (8 s).
+* Sozinho: convida quem chega, acena para conhecidos, pisca de volta, reage a sorriso e susto, puxa assunto se
+  ninguém pede nada, esquece a conversa quando a pessoa vai embora, cochila sem ninguém e acorda quando alguém chega.
+* O que ele sabe sobre ele mesmo (para responder "como você foi feito?"): `pc/sobre_o_mike.txt`. Completem!
+* Selfie por e-mail: no `pc/.env`, `EMAIL_USUARIO` e `EMAIL_SENHA` com uma **senha de app** do Gmail
+  (Conta Google > Segurança > Verificação em duas etapas > Senhas de app). As fotos ficam em `pc/dados/fotos`.
 
 ## 4. Mudar ou criar coisas
 

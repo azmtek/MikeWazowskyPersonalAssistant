@@ -89,3 +89,24 @@ def test_vosk_mike():
     assert consertar_mike_vosk("que se apresenta") == "mike se apresenta"
     assert consertar_mike_vosk("ola pessoal") == "ola pessoal"
     assert tirar_ativacao(consertar_mike_vosk("que para"), config.PALAVRAS_DE_ATIVACAO) == (True, "para")
+
+
+def test_tempo_em_segundos():
+    from comandos import tempo_em_segundos
+    assert tempo_em_segundos("me avisa em 5 minutos") == 300
+    assert tempo_em_segundos("cronometro de 30 segundos") == 30
+    assert tempo_em_segundos("me lembra de beber agua em vinte e cinco minutos") == 1500
+    assert tempo_em_segundos("meia hora") == 1800
+    assert tempo_em_segundos("dois minutos e meio") == 150
+    assert tempo_em_segundos("1 hora e 10 minutos") == 4200
+    assert tempo_em_segundos("me avisa depois") is None
+
+
+def test_comandos_do_evento():
+    casos = {"tira uma foto": "selfie", "quantas pessoas tem aqui": "quantas pessoas",
+             "me avisa em 5 minutos": "lembrete", "quanto tempo falta": "quanto falta",
+             "duelo de olhar": "duelo de olhar", "adivinha o numero": "adivinha o numero",
+             "mandou": "mike mandou", "mike mandou": "mike mandou", "que jogos voce tem": "jogos",
+             "cancela o cronometro": "cancelar lembrete"}
+    for frase, nome in casos.items():
+        assert escolher(frase, COMANDOS).nome == nome, frase

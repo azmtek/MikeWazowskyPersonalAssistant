@@ -15,6 +15,7 @@ class Olho:
         self.x = 0.5                        # para onde o olho aponta (0..1, 0.5 = centro)
         self.y = 0.5
         self.dormindo = False
+        self.sem_piscar = False             # True = nao pisca sozinho (duelo de olhar)
         self.forcado = None                 # (x, y, ate_quando) para olhar num lugar de proposito
         self._proxima_piscada = None
         self._janelas = []                  # [(inicio, fim)] em que a palpebra fica fechada
@@ -51,7 +52,9 @@ class Olho:
         self.y += self.suavizar * (alvo[1] - self.y)
 
         # piscar
-        if agora >= self._proxima_piscada:
+        if self.sem_piscar:
+            self._agendar(agora)
+        elif agora >= self._proxima_piscada:
             self.piscar(agora, 2 if random.random() < 0.15 else 1)   # as vezes pisca duas vezes
             self._agendar(agora)
         fechado = any(a <= agora < b for a, b in self._janelas)

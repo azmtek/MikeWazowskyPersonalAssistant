@@ -124,3 +124,39 @@ def numero_falado(v):
     if v == int(v):
         return str(int(v))
     return f"{v:.2f}".rstrip("0").replace(".", ",")
+
+
+# ---------------------------------------------------------------- tempo (cronometro / lembrete)
+UNIDADES = {"segundo": 1, "segundos": 1, "minuto": 60, "minutos": 60, "min": 60, "hora": 3600, "horas": 3600}
+
+
+def tempo_em_segundos(texto):
+    """'me avisa em 5 minutos' -> 300 ; 'meia hora' -> 1800 ; 'dois minutos e meio' -> 150 ; sem tempo -> None"""
+    t = normalizar(texto)
+    if "meia hora" in t:
+        return 1800
+    palavras = t.split()
+    total, achou = 0, False
+    for i, p in enumerate(palavras):
+        if p not in UNIDADES:
+            continue
+        # junta o numero que vem antes da unidade: "25", "vinte e cinco", "um"
+        n, j = 0, i - 1
+        partes = []
+        while j >= 0 and (palavras[j] in NUMEROS or palavras[j] == "e" or palavras[j].isdigit()):
+            partes.insert(0, palavras[j])
+            j -= 1
+        while partes and partes[0] == "e":
+            partes.pop(0)
+        for q in partes:
+            if q.isdigit():
+                n += int(q)
+            elif q in NUMEROS:
+                n += NUMEROS[q]
+        if not partes:
+            n = 1                                    # "um minuto" sem numero escrito -> "minuto"
+        total += n * UNIDADES[p]
+        achou = True
+        if i + 2 < len(palavras) + 1 and palavras[i + 1:i + 3] == ["e", "meio"]:
+            total += UNIDADES[p] // 2
+    return total if achou else None

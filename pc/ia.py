@@ -33,7 +33,7 @@ class IA:
         threading.Thread(target=carregar, daemon=True).start()
 
     def perguntar(self, texto):
-        msgs = [{"role": "system", "content": config.PERSONALIDADE}]
+        msgs = [{"role": "system", "content": config.PERSONALIDADE + sobre_o_mike()}]
         msgs += self.historico[-self.memoria:]
         msgs.append({"role": "user", "content": texto})
         try:
@@ -52,6 +52,20 @@ class IA:
 
     def esquecer(self):
         self.historico = []
+
+
+def sobre_o_mike():
+    """Fatos do arquivo sobre_o_mike.txt (linhas sem #), para a IA responder certo sobre o projeto."""
+    import os
+    arq = os.path.join(config.PASTA, "sobre_o_mike.txt")
+    if not os.path.exists(arq):
+        return ""
+    with open(arq, encoding="utf-8") as f:
+        fatos = [l.strip() for l in f if l.strip() and not l.strip().startswith("#")]
+    if not fatos:
+        return ""
+    return (" Fatos verdadeiros sobre voce (use quando perguntarem sobre voce ou o projeto, "
+            "e nao invente outros detalhes do projeto): " + " ".join(fatos))
 
 
 def limpar(texto):
