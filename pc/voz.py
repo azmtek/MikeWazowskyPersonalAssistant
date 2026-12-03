@@ -9,9 +9,15 @@ Ouvir: Google (precisa de internet) ou Vosk (offline). Se o Google falhar por fa
 e o modelo do Vosk existir, troca sozinho.
 Falar: gTTS (voz do Google) ou pyttsx3 (voz do Windows, offline). Se o gTTS falhar, usa o pyttsx3.
 Enquanto fala, o Mike levanta o braco do microfone.
+
+Para ser rapido: o texto e falado frase por frase. Enquanto uma frase toca, a proxima ja esta sendo
+gerada (fila). As frases curtas ficam guardadas em dados/fala_cache e saem na hora da segunda vez em diante.
 """
+import hashlib
 import json
 import os
+import queue
+import re
 import tempfile
 import threading
 import time
@@ -32,6 +38,24 @@ def consertar_mike_vosk(texto):
     return t
 
 
+PASTA_CACHE = os.path.join(config.PASTA_DADOS, "fala_cache")
+_FIM = object()
+
+
+def frases_de(texto):
+    """Divide um texto em frases para falar uma de cada vez (junta pedacinhos muito curtos)."""
+    partes = re.split(r"(?<=[.!?])\s+", (texto or "").strip())
+    out = []
+    for p in partes:
+        if not p:
+            continue
+        if out and len(out[-1]) < 15:
+            out[-1] += " " + p
+        else:
+            out.append(p)
+    return out
+
+
 class Voz:
     def __init__(self, pico, teclado=False, ao_mudar_legenda=None):
         self.pico = pico
@@ -50,6 +74,8 @@ class Voz:
             self.rec.dynamic_energy_threshold = True
             self.mic = sr.Microphone(device_index=_achar_microfone(sr, config.MICROFONE))
             print("Ajustando ao barulho do ambiente, fique em silencio 1 segundo...")
+            self.rec.pause_threshold = config.PAUSA_FIM_DA_FRASE   # silencio que encerra a frase (padrao 0,8 s)
+            self.rec.non_speaking_duration = min(0.4, config.PAUSA_FIM_DA_FRASE)
             with self.mic as fonte:
                 self.rec.adjust_for_ambient_noise(fonte, duration=1)
 
@@ -108,58 +134,107 @@ class Voz:
 
     # ---------------------------------------------------------------- falar
     def falar(self, texto, levantar_mic=True):
-        texto = (texto or "").strip()
-        if not texto:
-            return
+        """texto pode ser uma string ou uma sequencia de frases (ex.: a IA respondendo aos poucos)."""
+        frases = frases_de(texto) if isinstance(texto, str) else texto
         with self._trava_fala:
             self._falas += 1
             anterior, self.estado = self.estado, "falando"
+            self.pico.cor("azul")
+            if levantar_mic:
+                self.pico.mover(MIC=config.MIC_CIMA)
             try:
-                self._falar(texto, levantar_mic)
+                self._falar_frases(frases)
+            except Exception as e:
+                print("[voz] nao consegui falar (", e, ") - o texto esta escrito acima")
             finally:
+                if levantar_mic:
+                    self.pico.mover(MIC=config.MIC_BAIXO)
                 self._falas += 1
                 self.estado = anterior if anterior != "falando" else ""
 
-    def _falar(self, texto, levantar_mic):
-        print("mike:", texto)
-        self.legenda("mike: " + texto)
-        self.pico.cor("azul")
-        if levantar_mic:
-            self.pico.mover(MIC=config.MIC_CIMA)
-        try:
-            if config.FALA == "gtts":
-                try:
-                    self._falar_gtts(texto)
-                except Exception as e:
-                    print("[voz] gTTS falhou (", e, "), usando voz offline")
-                    self._falar_offline(texto)
-            else:
-                self._falar_offline(texto)
-        except Exception as e:
-            print("[voz] nao consegui falar (", e, ") - o texto esta escrito acima")
-        finally:
-            if levantar_mic:
-                self.pico.mover(MIC=config.MIC_BAIXO)
+    def _falar_frases(self, frases):
+        fila = queue.Queue(maxsize=3)
+        usar_gtts = config.FALA == "gtts"
 
-    def _falar_gtts(self, texto):
+        def gerar():                                  # prepara a proxima frase enquanto a atual toca
+            try:
+                for f in frases:
+                    f = (f or "").strip()
+                    if not f:
+                        continue
+                    arq = None
+                    if usar_gtts:
+                        try:
+                            arq = self._mp3(f)
+                        except Exception as e:
+                            print("[voz] gTTS falhou (", type(e).__name__, "), usando voz offline")
+                    fila.put((f, arq))
+            except Exception as e:                    # ex.: a IA caiu no meio da resposta
+                print("[voz] parei no meio:", e)
+            fila.put(_FIM)
+
+        threading.Thread(target=gerar, daemon=True).start()
+        dito = ""
+        while True:
+            item = fila.get()
+            if item is _FIM:
+                break
+            frase, arq = item
+            print("mike:", frase)
+            dito = (dito + " " + frase).strip()
+            self.legenda("mike: " + dito)
+            if arq:
+                self._tocar(arq)
+            else:
+                self._falar_offline(frase)
+
+    def _mp3(self, frase):
+        """Gera (ou pega do cache) o mp3 de uma frase."""
         from gtts import gTTS
+        guardar = len(frase) <= 160
+        if guardar:
+            os.makedirs(PASTA_CACHE, exist_ok=True)
+            arq = os.path.join(PASTA_CACHE, hashlib.md5(frase.encode()).hexdigest() + ".mp3")
+            if os.path.exists(arq):
+                return arq
+        else:
+            arq = os.path.join(tempfile.gettempdir(), f"mike_fala_{time.time_ns()}.mp3")
+        tmp = arq + ".tmp"
+        gTTS(frase, lang=config.IDIOMA).save(tmp)
+        os.replace(tmp, arq)
+        return arq
+
+    def _tocar(self, arq):
         if self._mixer is None:
             os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
             from pygame import mixer
             mixer.init()
             self._mixer = mixer
-        arq = os.path.join(tempfile.gettempdir(), f"mike_fala_{time.time_ns()}.mp3")
-        gTTS(texto, lang=config.IDIOMA).save(arq)
         m = self._mixer.music
         m.load(arq)
         m.play()
         while m.get_busy():
-            time.sleep(0.05)
+            time.sleep(0.02)
         m.unload()
-        try:
-            os.remove(arq)
-        except OSError:
-            pass
+        if not arq.startswith(PASTA_CACHE):
+            try:
+                os.remove(arq)
+            except OSError:
+                pass
+
+    def preparar(self, frases):
+        """Gera em segundo plano o audio das frases fixas, para elas sairem na hora."""
+        if config.FALA != "gtts":
+            return
+
+        def laco():
+            for f in frases:
+                for parte in frases_de(f):
+                    try:
+                        self._mp3(parte)
+                    except Exception:
+                        return                        # sem internet: deixa para la
+        threading.Thread(target=laco, daemon=True).start()
 
     def _falar_offline(self, texto):
         import pyttsx3

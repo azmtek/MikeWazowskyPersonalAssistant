@@ -50,6 +50,7 @@ class Mike:
         self.voz = Voz(self.pico, teclado=args.teclado, ao_mudar_legenda=self._legenda)
         if self.camera:
             self.camera.voz = self.voz
+        self._preparar_falas()
         self.ia = IA()
         self.ia.aquecer()
         self.teclado = args.teclado
@@ -63,6 +64,15 @@ class Mike:
             from comportamento import Comportamento
             self.comportamento = Comportamento(self)
             self.comportamento.start()
+
+    def _preparar_falas(self):
+        """Deixa pronto o audio das frases que ele mais fala (sai na hora, sem esperar a internet)."""
+        import comportamento as c
+        fixas = (c.FRASES_SORRISO + c.FRASES_ACORDAR + c.FRASES_SUSTO + c.FRASES_PISCADA + c.CONVITES
+                 + c.PUXAR_ASSUNTO + c.FRASES_COCEGAS
+                 + ["Oi?", "Fala!", "Pode falar.", "Mike ligado! Fala Mike e o que você quer.",
+                    "Oi! Mike na área. É só chamar.", "Não ouvi.", "Isso!", "Boa!", "Muito bem!"])
+        self.voz.preparar(fixas)
 
     # ---------------------------------------------------------------- botao e sensor de toque
     def _evento_pico(self, nome):
@@ -134,7 +144,7 @@ class Mike:
                 self.pico.cor("vermelho")
                 self.voz.falar("Ih, deu um erro aqui dentro. Olha o terminal.")
         self.ultima_interacao = time.time()
-        if config.CONVERSA_CONTINUA_SEGUNDOS and nome in ("IA", "oi", "quem e voce", "piada"):
+        if config.CONVERSA_CONTINUA_SEGUNDOS and nome not in ("tchau", "dormir", "dorme"):
             self.conversa_ate = time.time() + config.CONVERSA_CONTINUA_SEGUNDOS
 
     # ---------------------------------------------------------------- laco principal

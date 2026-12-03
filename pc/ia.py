@@ -50,6 +50,41 @@ class IA:
         self.historico += [{"role": "user", "content": texto}, {"role": "assistant", "content": resposta}]
         return resposta
 
+    def perguntar_em_frases(self, texto):
+        """Igual a perguntar, mas vai devolvendo frase por frase enquanto a IA ainda escreve
+        (o Mike comeca a falar a primeira frase sem esperar a resposta inteira)."""
+        import json as _json
+        msgs = [{"role": "system", "content": config.PERSONALIDADE + sobre_o_mike()}]
+        msgs += self.historico[-self.memoria:]
+        msgs.append({"role": "user", "content": texto})
+        try:
+            r = requests.post(self.url, json={
+                "model": self.modelo, "messages": msgs, "stream": True, "keep_alive": config.OLLAMA_MANTER,
+                "options": {"num_predict": 150, "temperature": 0.8},
+            }, timeout=90, stream=True)
+        except requests.exceptions.ConnectionError:
+            raise IAIndisponivel("O Ollama nao esta rodando")
+        if r.status_code == 404:
+            raise IAIndisponivel(f"Modelo {self.modelo} nao instalado. Rode: ollama pull {self.modelo}")
+        r.raise_for_status()
+        buf, tudo = "", ""
+        for linha in r.iter_lines():
+            if not linha:
+                continue
+            pedaco = _json.loads(linha).get("message", {}).get("content", "")
+            buf += pedaco
+            tudo += pedaco
+            while True:
+                corte = _fim_de_frase(buf)
+                if corte is None:
+                    break
+                frase, buf = limpar(buf[:corte]), buf[corte:]
+                if frase:
+                    yield frase
+        if limpar(buf):
+            yield limpar(buf)
+        self.historico += [{"role": "user", "content": texto}, {"role": "assistant", "content": limpar(tudo)}]
+
     def tarefa(self, instrucao, texto):
         """Pergunta avulsa (sem personalidade nem memoria), ex.: traduzir."""
         try:
@@ -79,6 +114,14 @@ def sobre_o_mike():
         return ""
     return (" Fatos verdadeiros sobre voce (use quando perguntarem sobre voce ou o projeto, "
             "e nao invente outros detalhes do projeto): " + " ".join(fatos))
+
+
+def _fim_de_frase(buf, minimo=20):
+    """Onde termina a primeira frase completa (com pelo menos `minimo` letras) ou None."""
+    for m in re.finditer(r"[.!?]+\s", buf):
+        if m.end() >= minimo:
+            return m.end()
+    return None
 
 
 def limpar(texto):

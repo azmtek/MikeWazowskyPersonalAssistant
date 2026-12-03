@@ -24,6 +24,7 @@
 import sys
 import time
 import select
+import _thread
 from machine import Pin, PWM
 
 # Placa "Etapa Shield": as pilhas entram nos bornes + e -, cada servo vai num conector triplo
@@ -82,13 +83,16 @@ BOTAO_PIN = 14        # botao de falar: um lado no GP14, o outro no GND. None = 
 TOQUE_PIN = 15        # sensor de toque TTP223: SIG no GP15, VCC no 3V3, GND no GND. None = desliga
 
 MIN_US, MAX_US = 500, 2400       # pulso do SG90 (0 .. 180 graus)
-TICK_MS = 20
+TICK_MS = 5           # nucleo 0: USB, LEDs e sensores
+SERVO_MS = 10         # nucleo 1: servos (100 vezes por segundo, com freada suave no fim)
 TIMEOUT_MS = 3000
 
 _pwm = {}
 _pos = {}
 _target = {}
 _enabled = True
+_soltos = False
+_core1_vivo = True
 _leds = None
 _rainbow = -1
 _botao = None
@@ -164,10 +168,17 @@ def _wheel(pos):
     return (pos * 3, 0, 255 - pos * 3)
 
 
+_rainbow_ms = 0
+
+
 def rainbow_step():
-    global _rainbow
+    global _rainbow, _rainbow_ms
     if _leds is None or _rainbow < 0:
         return
+    agora = time.ticks_ms()
+    if time.ticks_diff(agora, _rainbow_ms) < 20:
+        return
+    _rainbow_ms = agora
     for i in range(NUM_LEDS):
         _leds[i] = _wheel(i * 256 // NUM_LEDS + _rainbow)
     _leds.write()
@@ -209,20 +220,41 @@ def parse_line(line):
     return out
 
 
-def step():
-    if not _enabled:
-        return
-    for name, v in SERVOS.items():
-        spd = v[4]
-        cur, tgt = _pos[name], _target[name]
-        if cur != tgt:
+def _servos_core1():
+    """Roda no SEGUNDO nucleo da Pico: so cuida dos servos, sem esperar a USB nem os LEDs.
+    Movimento suave: anda rapido longe do alvo e freia perto dele."""
+    global _soltos
+    nomes = list(SERVOS)
+    vel = {n: SERVOS[n][4] * SERVO_MS / 20.0 for n in nomes}   # velocidade estava em graus por 20 ms
+    while _core1_vivo:
+        if not _enabled:
+            if not _soltos:
+                for p in _pwm.values():
+                    p.duty_u16(0)
+                _soltos = True
+            time.sleep_ms(SERVO_MS)
+            continue
+        _soltos = False
+        for n in nomes:
+            cur, tgt = _pos[n], _target[n]
             d = tgt - cur
-            if d > spd:
-                d = spd
-            elif d < -spd:
-                d = -spd
-            _pos[name] = cur + d
-            _write(name, _pos[name])
+            if d == 0:
+                continue
+            if -0.5 < d < 0.5:
+                novo = tgt
+            else:
+                passo = d * 0.35                      # freada suave
+                v = vel[n]
+                if passo > v:
+                    passo = v
+                elif passo < -v:
+                    passo = -v
+                elif -0.5 < passo < 0.5:
+                    passo = 0.5 if d > 0 else -0.5
+                novo = cur + passo
+            _pos[n] = novo
+            _write(n, novo)
+        time.sleep_ms(SERVO_MS)
 
 
 def main():
@@ -232,6 +264,7 @@ def main():
     poll.register(sys.stdin, select.POLLIN)
     buf = ""
     last_rx = time.ticks_ms()
+    _thread.start_new_thread(_servos_core1, ())
     print("MIKE PICO PRONTO")
     while True:
         while poll.poll(0):
@@ -248,9 +281,7 @@ def main():
                     _enabled = True
                     home()
                 elif cmd == "OFF":
-                    _enabled = False
-                    for p in _pwm.values():
-                        p.duty_u16(0)
+                    _enabled = False                  # o nucleo 1 solta os servos
                 elif cmd == "QUEM":
                     print("SERVOS", PLACA, ",".join(SERVOS))
                 elif cmd == "LIST":
@@ -269,10 +300,13 @@ def main():
                 buf += ch
         if time.ticks_diff(time.ticks_ms(), last_rx) > TIMEOUT_MS:
             home()
-        step()
         rainbow_step()
         sensores()
         time.sleep_ms(TICK_MS)
 
 
-main()
+try:
+    main()
+finally:
+    _core1_vivo = False                           # Ctrl+C / reinicio: para o nucleo 1 tambem
+    time.sleep_ms(30)

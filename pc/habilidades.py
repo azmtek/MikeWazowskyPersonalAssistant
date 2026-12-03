@@ -872,8 +872,10 @@ def conversar(m, t):
     pergunta = t
     m.olho.olhar(time.time(), 0.7, 0.25, 1.0)                 # olhar "pensando"
     m.pico.cor("roxo")
+    import itertools
     try:
-        resposta = m.ia.perguntar(pergunta)
+        frases = m.ia.perguntar_em_frases(pergunta)
+        primeira = next(frases, None)                 # espera so a primeira frase, nao a resposta toda
     except IAIndisponivel as e:
         print("[ia]", e)
         m.voz.falar("Minha inteligência está dormindo. Abre o Ollama no computador.")
@@ -882,7 +884,10 @@ def conversar(m, t):
         print("[ia] erro:", e)
         m.voz.falar("Deu um nó no meu cérebro. Pergunta de novo?")
         return
-    m.voz.falar(resposta or "Fiquei sem palavras. Isso é raro.")
+    if primeira is None:
+        m.voz.falar("Fiquei sem palavras. Isso é raro.")
+        return
+    m.voz.falar(itertools.chain([primeira], frases))
 
 
 def esquecer_conversa(m, t):

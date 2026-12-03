@@ -26,7 +26,7 @@ IDIOMA = "pt"
 SEGUNDOS_ESPERANDO_FALA = 6
 
 # ---------------------------------------------------------------- IA local (Ollama)
-OLLAMA_URL = "http://localhost:11434/api/chat"
+OLLAMA_URL = "http://127.0.0.1:11434/api/chat"   # 127.0.0.1: no Windows o "localhost" atrasa 2 s
 OLLAMA_MANTER = "2h"          # deixa a IA carregada (senao, depois de 5 min parado, a 1a resposta demora)
 OLLAMA_MODELO = "llama3.2:3b"   # leve e roda sem internet. Troque por "llama3" se o PC aguentar
 PERSONALIDADE = (
@@ -113,3 +113,4 @@ ler_env()
 # Botao de falar (GP14 da Pico) e sensor de toque (GP15): veja o firmware/main.py.
 BOTAO_OUVE_SEGUNDOS = 10     # depois de apertar o botao, ouve a proxima frase sem precisar dizer "Mike"
 MICROFONE = None             # parte do nome do microfone, ex. "USB" ou "Lapela". None = o padrao do Windows
+PAUSA_FIM_DA_FRASE = 0.6     # segundos de silencio que encerram a sua frase (0,8 = padrao; menor = responde mais rapido)
