@@ -138,18 +138,25 @@ Enquanto fala, o Mike levanta o braço do microfone.
 * **Anel de LED (se sobrar espaço):** coloque o pino em `LED_PIN` no `firmware/main.py`.
   O PC já manda as cores (verde = ouvindo, amarelo = pensando, azul = falando, vermelho = erro).
 
-## Botão de falar, sensor de toque e anel de LED (opcional)
+## Painel de botões, base que gira e anel de LED (opcional)
 
-O firmware já vem pronto para três peças extras. Sem elas ligadas, nada muda.
+O firmware já vem pronto para estas peças. Sem elas ligadas, nada muda.
 
 | Peça | Ligação na Pico | O que faz |
 |---|---|---|
-| Botão (arcade ou de pressão) | GP14 e GND | aperta e fala, sem precisar dizer "Mike" (bom com barulho) |
-| Sensor de toque TTP223 | SIG→GP15, VCC→3V3, GND→GND | encostou na cabeça, o Mike ri de cócegas |
+| Botão 1 | GP14 e GND | aperta e fala, sem precisar dizer "Mike" |
+| Botão 2 | GP15 e GND | pedra, papel e tesoura |
+| Botão 3 | GP17 e GND | tira uma foto |
+| Botão 4 | GP22 e GND | conta uma piada |
+| Motor de passo 28BYJ-48 + placa ULN2003 | IN1..IN4 → GP18..GP21, + → 5 V, − → GND | gira o corpo para quem está de lado |
 | Anel WS2812 (NeoPixel) | DIN→GP16, 5V→VBUS, GND→GND | cores e arco-íris (mude `NUM_LEDS` no `firmware/main.py`) |
 
-Depois de ligar, grave o firmware de novo (`python configurar_pico.py UNICA`, ou A/B). Para testar sem a peça,
-rode `--teclado` e digite `/botao` ou `/toque`.
+O que cada botão faz fica em `BOTOES` no `pc/config.py` (qualquer frase que você falaria para o Mike).
+A base só gira com `BASE_LIGADA = True` no `config.py`; se girar para o lado errado, `BASE_INVERTER = True`.
+Ela gira no máximo `BASE_LIMITE` graus para cada lado (para não enrolar os fios) e volta para a frente
+quando ninguém aparece por 30 s.
+
+Para testar sem as peças, rode `--teclado` e digite `/botao 1` ... `/botao 4`.
 
 ## Duas Picos
 

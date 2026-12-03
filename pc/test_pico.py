@@ -20,8 +20,8 @@ def test_eventos_da_pico_chegam_no_mike():
     vistos = []
     p.ao_evento = vistos.append
     p.simular("botao")
-    p.simular("TOQUE")
+    p.simular("BOTAO 2")
     p.ao_evento = lambda n: 1 / 0          # erro no tratamento nao derruba nada
     p.simular("BOTAO")
     p.fechar()
-    assert vistos == ["BOTAO", "TOQUE"]
+    assert vistos == ["BOTAO", "BOTAO 2"]

@@ -50,7 +50,7 @@ def dividir(angulos, servos_por_placa):
     return partes
 
 
-EVENTOS = ("BOTAO", "TOQUE")       # o que a Pico avisa sozinha (botao de falar, sensor de toque)
+EVENTOS = ("BOTAO",)               # o que a Pico avisa sozinha: "BOTAO 1" .. "BOTAO 4" (painel de botoes)
 
 
 class _Placa:
@@ -59,7 +59,7 @@ class _Placa:
     def __init__(self, porta, mostrar, ao_evento=None):
         import serial
         self.porta, self.mostrar = porta, mostrar
-        self.ao_evento = ao_evento     # chamado com "BOTAO" / "TOQUE"
+        self.ao_evento = ao_evento     # chamado com "BOTAO 1", "BOTAO 2"...
         self.servos = None             # None = ainda nao sabe -> manda tudo
         self.nome = "?"
         self.trava = threading.Lock()
@@ -126,7 +126,7 @@ class _Placa:
                     self.nome = partes[1] if len(partes) > 1 else "?"
                     self.servos = set(partes[2].split(",")) if len(partes) > 2 else set()
                     self.respondeu_quem.set()
-                elif txt in EVENTOS:
+                elif txt.split(" ")[0] in EVENTOS:
                     if self.ao_evento:
                         self.ao_evento(txt)
                 elif txt and txt != "PONG" and self.mostrar:
@@ -179,7 +179,7 @@ class Pico:
                 print("[pico] erro tratando", nome, e)
 
     def simular(self, nome):
-        """Para testar sem o hardware: finge que a Pico mandou BOTAO ou TOQUE."""
+        """Para testar sem o hardware: finge que a Pico mandou, ex. "BOTAO 2"."""
         self._evento(nome.upper())
 
     # ---------------------------------------------------------------- envio

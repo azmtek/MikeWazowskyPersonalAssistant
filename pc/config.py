@@ -110,7 +110,21 @@ carregar_calibracao()
 ler_env()
 
 # ---------------------------------------------------------------- hardware extra (opcional)
-# Botao de falar (GP14 da Pico) e sensor de toque (GP15): veja o firmware/main.py.
-BOTAO_OUVE_SEGUNDOS = 10     # depois de apertar o botao, ouve a proxima frase sem precisar dizer "Mike"
+# Painel de botoes na Pico: botao 1 = GP14, 2 = GP15, 3 = GP17, 4 = GP22 (o outro lado de cada um no GND).
+# "falar" = aperta e fala sem dizer "Mike". Qualquer outro texto = o que o botao pede ao Mike.
+BOTOES = {
+    1: "falar",
+    2: "pedra papel e tesoura",
+    3: "tira uma foto",
+    4: "conta uma piada",
+}
+BOTAO_OUVE_SEGUNDOS = 10     # depois de apertar "falar", ouve a proxima frase sem precisar dizer "Mike"
+
+# Base que gira (motor de passo 28BYJ-48 + ULN2003 na Pico, IN1..IN4 = GP18..GP21)
+BASE_LIGADA = False          # True quando o motor estiver montado
+BASE_PASSOS_POR_GRAU = 4096 / 360   # 28BYJ-48 em meio-passo; se tiver engrenagem, multiplique pela relacao
+BASE_LIMITE = 90             # gira no maximo isso para cada lado (graus), para nao enrolar os fios
+BASE_INVERTER = False        # True se ele girar para o lado errado
+CAMERA_ANGULO = 60           # quanto a camera enxerga de um lado ao outro (graus)
 MICROFONE = None             # parte do nome do microfone, ex. "USB" ou "Lapela". None = o padrao do Windows
 PAUSA_FIM_DA_FRASE = 0.6     # segundos de silencio que encerram a sua frase (0,8 = padrao; menor = responde mais rapido)

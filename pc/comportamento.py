@@ -43,29 +43,6 @@ PUXAR_ASSUNTO = [
     "Psiu! Quer apostar que eu ganho no duelo de olhar?",
     "Sabia que eu fui impresso em 3D? Pergunta como eu fui feito!",
 ]
-FRASES_COCEGAS = [
-    "Rá rá rá! Para, eu sinto cócegas!",
-    "Ei! Aí não, aí dá cócegas!",
-    "Hihihi! Quem mandou mexer na minha cabeça?",
-    "Cuidado, eu sou um robô sensível!",
-    "Opa! Gostou da minha cabeça? Foi impressa em 3D.",
-]
-
-
-def cocegas(m):
-    """Encostaram no sensor de toque da cabeca: o Mike ri e se mexe."""
-    o = m.olho
-    o.piscar(time.time(), 2)
-
-    def sacudir():
-        for x in (0.15, 0.85, 0.2, 0.8, 0.5):
-            o.olhar(time.time(), x, 0.4, 0.3)
-            time.sleep(0.25)
-    threading.Thread(target=sacudir, daemon=True).start()
-    m.pico.arcoiris()
-    m.voz.falar(random.choice(FRASES_COCEGAS), levantar_mic=False)
-
-
 class Comportamento(threading.Thread):
     def __init__(self, m):
         super().__init__(daemon=True)

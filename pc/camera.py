@@ -55,6 +55,10 @@ class Camera(threading.Thread):
     def __init__(self, pico, olho, indice=config.CAMERA, mostrar=config.MOSTRAR_JANELA, braco="right"):
         super().__init__(daemon=True)
         self.pico, self.olho = pico, olho
+        self.base = None
+        if getattr(config, "BASE_LIGADA", False):
+            from base import Base
+            self.base = Base(pico)
         self.indice, self.mostrar, self.braco = indice, mostrar, braco
         self.modo = "olhos"
         self.legenda = ""              # texto mostrado na janela (o que o Mike ouviu/falou)
@@ -179,6 +183,8 @@ class Camera(threading.Thread):
                 self.modo = "olhos"
 
             angulos = self.olho.atualizar(agora, alvo_olho if config.OLHO_SEGUE_ROSTO else None)
+            if self.base and self.modo == "olhos":
+                self.base.atualizar(agora, alvo_olho)
             if agora - self._ultimo_envio >= 1.0 / ENVIOS_POR_SEGUNDO:
                 self.pico.mover(**angulos, **self._braco_cmd)
                 self._braco_cmd = {}
